@@ -1,3 +1,4 @@
+use crate::laporan::GalatLaporan;
 use axum::{
     Json,
     http::StatusCode,
@@ -7,7 +8,7 @@ use axum::{
 #[derive(Debug, Clone, Copy)]
 pub enum Galat {
     BerkasBukanXlsx,
-    KolomHilang,
+    KolomHilang(&'static str),
     AngkaSalah,
     MasukanSalah,
     TidakAda,
@@ -28,17 +29,19 @@ impl IntoResponse for Galat {
     fn into_response(self) -> Response {
         use Galat::*;
         use StatusCode as S;
+        let teks;
         let (status, kode, pesan) = match self {
             BerkasBukanXlsx => (
                 S::BAD_REQUEST,
                 "berkas_bukan_xlsx",
                 "Berkas ini bukan .xlsx.",
             ),
-            KolomHilang => (
-                S::BAD_REQUEST,
-                "kolom_hilang",
-                "Ada kolom wajib yang tidak ditemukan.",
-            ),
+            KolomHilang(kolom) => {
+                teks = format!(
+                    "Kolom \"{kolom}\" tidak ditemukan. Unduh ulang laporan dari Seller Centre, lalu unggah lagi."
+                );
+                (S::BAD_REQUEST, "kolom_hilang", teks.as_str())
+            }
             AngkaSalah => (
                 S::BAD_REQUEST,
                 "angka_salah",
@@ -68,16 +71,12 @@ impl IntoResponse for Galat {
                 "status_tidak_sah",
                 "Kasus ini tidak bisa diubah seperti itu.",
             ),
-            LaporanGanda => (
-                S::CONFLICT,
-                "laporan_ganda",
-                "Laporan ini sudah pernah diunggah.",
-            ),
+            LaporanGanda => (S::CONFLICT, "laporan_ganda", "Laporan ini sudah masuk."),
             RuangDihapus => (S::GONE, "ruang_dihapus", "Data ini sudah dihapus otomatis."),
             BerkasTerlaluBesar => (
                 S::PAYLOAD_TOO_LARGE,
                 "berkas_terlalu_besar",
-                "Berkas terlalu besar.",
+                "Berkas terlalu besar. Unduh per minggu, lalu unggah satu per satu.",
             ),
             TerlaluSering => (
                 S::TOO_MANY_REQUESTS,
@@ -95,6 +94,16 @@ impl IntoResponse for Galat {
             Json(serde_json::json!({ "kode": kode, "pesan": pesan })),
         )
             .into_response()
+    }
+}
+
+impl From<GalatLaporan> for Galat {
+    fn from(e: GalatLaporan) -> Self {
+        match e {
+            GalatLaporan::BukanXlsx => Galat::BerkasBukanXlsx,
+            GalatLaporan::TerlaluBesar => Galat::BerkasTerlaluBesar,
+            GalatLaporan::KolomHilang(kolom) => Galat::KolomHilang(kolom),
+        }
     }
 }
 

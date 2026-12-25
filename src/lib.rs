@@ -3,18 +3,22 @@ pub mod galat;
 pub mod kalender;
 pub mod laporan;
 pub mod rute;
+pub mod simulasi;
 pub mod uang;
 
 use axum::{
     Json, Router,
-    extract::{Request, State},
+    extract::{DefaultBodyLimit, Request, State},
     http::{HeaderValue, Method, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{delete, get, post},
 };
 use galat::Galat;
-use rute::ruang::{self, BatasRuang};
+use rute::{
+    data,
+    ruang::{self, BatasRuang},
+};
 use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
 use std::time::Duration;
@@ -31,6 +35,13 @@ pub fn aplikasi(k: Keadaan) -> Router {
     Router::new()
         .route("/api/sehat", get(sehat))
         .route("/api/ruang", get(ruang::lihat).delete(ruang::hapus))
+        .route("/api/ruang/contoh", post(data::contoh))
+        .route(
+            "/api/laporan",
+            post(data::unggah).layer(DefaultBodyLimit::max(data::MAKS_BADAN)),
+        )
+        .route("/api/laporan/{id}", delete(data::hapus))
+        .route("/api/data", get(data::lihat))
         .route("/api/tugas/bersih", get(ruang::bersih))
         .fallback(async || Galat::TidakAda)
         .method_not_allowed_fallback(async || Galat::MetodeSalah)
