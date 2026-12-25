@@ -214,7 +214,10 @@ fn rapikan(teks: &str) -> String {
 }
 
 fn potong(teks: &str, n: usize) -> String {
-    teks.trim().chars().take(n).collect()
+    // Database menolak NUL, dan karakter kontrol lain tidak berarti apa-apa di layar.
+    let bersih = teks.trim().chars();
+    let bersih = bersih.filter(|c| !c.is_control() || c.is_whitespace());
+    bersih.take(n).collect()
 }
 
 fn cari_judul(

@@ -66,7 +66,9 @@ pub async fn isi_toko_contoh(tx: &mut PgConnection, ruang_id: Uuid) -> Result<()
         sqlx::query(hapus).bind(ruang_id).execute(&mut *tx).await?;
     }
     for (nama, isi) in BERKAS {
-        db::laporan::simpan(tx, ruang_id, nama, isi).await?;
+        // Berkas bawaan sangat kecil, jadi diurai di dalam transaksi tidak masalah.
+        let berkas = db::laporan::baca(isi).await?;
+        db::laporan::simpan(tx, ruang_id, nama, berkas).await?;
     }
     let tanggal: Vec<NaiveDate> = PESAN.iter().filter_map(|p| p.0.parse().ok()).collect();
     sqlx::query(

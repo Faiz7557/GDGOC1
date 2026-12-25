@@ -2,6 +2,7 @@
   "framework": null,
   "buildCommand": "mkdir -p web/dist && cp web/index.html web/dist/",
   "outputDirectory": "web/dist",
+  "build": { "env": { "RUSTUP_TOOLCHAIN": "1.101.0" } },
   "regions": ["sin1"],
   "functions": { "api/index.rs": { "maxDuration": 120 } },
   "rewrites": [

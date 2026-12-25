@@ -21,6 +21,8 @@ pub enum Galat {
     LaporanGanda,
     RuangDihapus,
     BerkasTerlaluBesar,
+    RuangPenuh(&'static str),
+    RuangBerisiData,
     TerlaluSering,
     Gangguan,
 }
@@ -34,7 +36,7 @@ impl IntoResponse for Galat {
             BerkasBukanXlsx => (
                 S::BAD_REQUEST,
                 "berkas_bukan_xlsx",
-                "Berkas ini bukan .xlsx.",
+                "Berkas ini bukan .xlsx. Unduh laporan dari Seller Centre sebagai .xlsx, lalu unggah lagi.",
             ),
             KolomHilang(kolom) => {
                 teks = format!(
@@ -77,6 +79,12 @@ impl IntoResponse for Galat {
                 S::PAYLOAD_TOO_LARGE,
                 "berkas_terlalu_besar",
                 "Berkas terlalu besar. Unduh per minggu, lalu unggah satu per satu.",
+            ),
+            RuangPenuh(pesan) => (S::PAYLOAD_TOO_LARGE, "berkas_terlalu_besar", pesan),
+            RuangBerisiData => (
+                S::CONFLICT,
+                "status_tidak_sah",
+                "Ruang ini berisi datamu. Hapus data dulu untuk memakai toko contoh.",
             ),
             TerlaluSering => (
                 S::TOO_MANY_REQUESTS,

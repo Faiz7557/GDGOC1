@@ -29,9 +29,11 @@ pub async fn unggah(
     let nama = bagian.file_name().ok_or(Galat::MasukanSalah)?.to_string();
     let isi = bagian.bytes().await.map_err(galat_unggah)?;
 
+    let berkas = db::laporan::baca(&isi).await?;
+
     let mut tx = k.db.begin().await?;
     db::laporan::kunci(&mut tx, ruang.id).await?;
-    let r = db::laporan::simpan(&mut tx, ruang.id, &nama, &isi).await?;
+    let r = db::laporan::simpan(&mut tx, ruang.id, &nama, berkas).await?;
     sqlx::query("UPDATE ruang SET mode = 'sendiri' WHERE id = $1 AND mode = 'kosong'")
         .bind(ruang.id)
         .execute(&mut *tx)
@@ -84,7 +86,7 @@ pub async fn contoh(State(k): State<Keadaan>, ruang: Ruang) -> Result<Json<Value
     let mut tx = k.db.begin().await?;
     // Diperiksa di bawah kunci: unggahan yang berjalan bersamaan tidak boleh ikut terhapus (R15).
     if db::laporan::kunci(&mut tx, ruang.id).await? == "sendiri" {
-        return Err(Galat::StatusTidakSah);
+        return Err(Galat::RuangBerisiData);
     }
     simulasi::isi_toko_contoh(&mut tx, ruang.id).await?;
     tx.commit().await?;
