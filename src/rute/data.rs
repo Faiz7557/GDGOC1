@@ -41,6 +41,7 @@ pub async fn unggah(
     let hari_ini = db::laporan::kunci(&mut tx, ruang.id).await?.1;
     let ruang = Ruang { hari_ini, ..ruang };
     let r = db::laporan::simpan(&mut tx, ruang.id, &nama, berkas).await?;
+    db::kasus::baca_ulang_tanpa_nomor(&mut tx, ruang.id).await?;
     sqlx::query("UPDATE ruang SET mode = 'sendiri' WHERE id = $1 AND mode = 'kosong'")
         .bind(ruang.id)
         .execute(&mut *tx)

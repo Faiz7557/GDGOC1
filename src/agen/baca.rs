@@ -67,11 +67,17 @@ fn putusan(kalimat: &str, banyak_nomor: bool) -> Vec<Option<JenisKeputusan>> {
     let kata = kata(kalimat);
     let ada = |cari: &[&str]| kata.iter().any(|k| cari.contains(&k.as_str()));
     // Syarat di mana pun dalam kalimat membuat putusannya belum tentu.
-    let bersyarat = ada(&["jika", "apabila", "bila", "kalau", "akan", "dapat"]);
+    let bersyarat = kalimat.ends_with('?')
+        || ada(&[
+            "jika", "apabila", "bila", "kalau", "akan", "dapat", "bilamana", "syarat",
+        ]);
     let mut hasil = Vec::new();
     let mut pokok = "";
     for (i, k) in kata.iter().enumerate() {
         match k.as_str() {
+            "keberatan" => pokok = "keberatan",
+            // "keberatan atas banding" diputus sebagai keberatan, bukan banding.
+            "banding" | "klaim" if pokok == "keberatan" => {}
             "banding" => pokok = "banding",
             // Klaim milik pembeli: hasilnya berkebalikan bagi penjual.
             "klaim" if kata.get(i + 1).is_some_and(|k| k == "pembeli") => pokok = "klaim pembeli",
@@ -173,11 +179,10 @@ fn entri(
         _ if lingkup.iter().any(|k| membatalkan(k)) => (TidakJelas, teks.trim()),
         Some(&(Some(j), k)) if semua.iter().all(|s| s.0 == Some(j)) => (j, k),
         Some(_) => (TidakJelas, teks.trim()),
-        // "memutuskan mendukung pembeli" itu putusan, walau didahului "ditinjau".
-        None if lingkup
-            .iter()
-            .flat_map(|k| kata(k))
-            .any(|k| k == "memutuskan" || k == "mendukung") =>
+        // Bisa sudah diputus walau berbunyi "ditinjau"; jangan sampai tidak ditanyakan.
+        None if lingkup.iter().flat_map(|k| kata(k)).any(|k| {
+            ["memutuskan", "mendukung", "pembeli", "setelah", "berpihak"].contains(&k.as_str())
+        }) =>
         {
             (TidakJelas, teks.trim())
         }

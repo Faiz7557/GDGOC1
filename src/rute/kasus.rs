@@ -77,13 +77,21 @@ async fn pertanyaan(tx: &mut PgConnection, ruang: &Ruang, k: &Value) -> Result<V
             let id = uuid(k["id"].as_str().unwrap_or(""))?;
             let id = db::kasus::satu(tx, ruang.id, id).await?.pesanan_id;
             let d = db::kasus::data_pesanan(tx, ruang.id, id.ok_or(Galat::Gangguan)?).await?;
-            let (dari, sampai) = periode_klaim(&d).ok_or(Galat::Gangguan)?;
+            // Kosong bila persetujuannya sudah dikoreksi dan kasus belum disinkronkan.
+            let masa = periode_klaim(&d).map_or_else(
+                || "masa pencairan klaim ini".into(),
+                |(dari, sampai)| {
+                    format!(
+                        "{} sampai {}",
+                        tanggal(&dari.to_string()),
+                        tanggal(&sampai.to_string())
+                    )
+                },
+            );
             (
                 format!(
-                    "Laporanmu belum mencakup {} sampai {}. Unggah laporan periode itu, atau cek \
-                     Seller Centre: apakah uangnya memang belum masuk?",
-                    tanggal(&dari.to_string()),
-                    tanggal(&sampai.to_string())
+                    "Laporanmu belum mencakup {masa}. Unggah laporan periode itu, atau cek \
+                     Seller Centre: apakah uangnya memang belum masuk?"
                 ),
                 "unggah_laporan_atau_belum_masuk",
             )

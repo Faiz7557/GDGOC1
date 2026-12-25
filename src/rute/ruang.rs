@@ -27,6 +27,14 @@ pub enum Mode {
 }
 
 impl Mode {
+    fn dari(nama: &str) -> Mode {
+        match nama {
+            "contoh" => Mode::Contoh,
+            "sendiri" => Mode::Sendiri,
+            _ => Mode::Kosong,
+        }
+    }
+
     pub fn nama(self) -> &'static str {
         match self {
             Mode::Kosong => "kosong",
@@ -46,11 +54,7 @@ impl From<&db::ruang::Baris> for Ruang {
     fn from(b: &db::ruang::Baris) -> Self {
         Ruang {
             id: b.id,
-            mode: match b.mode.as_str() {
-                "contoh" => Mode::Contoh,
-                "sendiri" => Mode::Sendiri,
-                _ => Mode::Kosong,
-            },
+            mode: Mode::dari(&b.mode),
             hari_ini: b.hari_simulasi.unwrap_or_else(|| hari_ini_wib(Utc::now())),
         }
     }
@@ -158,11 +162,12 @@ fn alamat<'a>(k: &Keadaan, header: &'a HeaderMap) -> &'a str {
 
 /// Membaca dan menyinkronkan lebih dulu, supaya angkanya mengikuti data dan hari ini (R4).
 async fn ringkasan(k: &Keadaan, b: &db::ruang::Baris) -> Result<Json<Value>, Galat> {
-    let ruang = Ruang::from(b);
+    let mut ruang = Ruang::from(b);
     let mut tx = k.db.begin().await?;
-    // Hari dibaca ulang di bawah kunci: `b` bisa sudah basi.
-    let hari_ini = db::laporan::kunci(&mut tx, ruang.id).await?.1;
-    let ruang = Ruang { hari_ini, ..ruang };
+    // Mode dan hari dibaca ulang di bawah kunci: `b` bisa sudah basi.
+    let (mode, hari_ini) = db::laporan::kunci(&mut tx, ruang.id).await?;
+    ruang.mode = Mode::dari(&mode);
+    ruang.hari_ini = hari_ini;
     kasus::segarkan(&mut tx, &k.otak, &ruang).await?;
     let mut hasil = db::kasus::ringkasan(&mut tx, ruang.id).await?;
     tx.commit().await?;

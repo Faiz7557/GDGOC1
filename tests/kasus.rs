@@ -108,6 +108,29 @@ async fn unggah_foto(
     (kode, serde_json::from_slice(&badan).unwrap_or(Value::Null))
 }
 
+async fn unggah_laporan(app: &Router, cookie: &str, berkas: &[u8]) -> (u16, Value) {
+    let mut badan =
+        b"--BATAS\r\nContent-Disposition: form-data; name=\"berkas\"; filename=\"a.xlsx\"\r\n\r\n"
+            .to_vec();
+    badan.extend_from_slice(berkas);
+    badan.extend_from_slice(b"\r\n--BATAS--\r\n");
+    let permintaan = Request::builder()
+        .method("POST")
+        .uri("/api/laporan")
+        .header(HOST.0, HOST.1)
+        .header(ASAL.0, ASAL.1)
+        .header("cookie", cookie)
+        .header("content-type", "multipart/form-data; boundary=BATAS")
+        .body(Body::from(badan))
+        .unwrap();
+    let balasan = app.clone().oneshot(permintaan).await.unwrap();
+    let kode = balasan.status().as_u16();
+    let badan = axum::body::to_bytes(balasan.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (kode, serde_json::from_slice(&badan).unwrap_or(Value::Null))
+}
+
 async fn angka(db: &PgPool, sql: &str) -> i64 {
     sqlx::query_scalar(AssertSqlSafe(sql.to_string()))
         .fetch_one(db)
@@ -916,11 +939,27 @@ fn pesan_ragu_tidak_jadi_putusan() {
         "Banding SIM-1001 disetujui, sedangkan SIM-1002 masih ditinjau.",
         "Setelah ditinjau ulang, kami memutuskan mendukung pembeli untuk SIM-1001.",
         "Banding SIM-1001 disetujui. Sayangnya pencairannya gagal.",
+        "Setelah ditinjau ulang, kami berpihak kepada pembeli untuk SIM-1001.",
+        "Setelah ditinjau, dana SIM-1001 dikembalikan ke pembeli.",
+        "Banding SIM-1001 disetujui dengan syarat barang dikirim kembali.",
+        "Banding SIM-1001 disetujui bilamana bukti lengkap.",
+        "Apakah banding SIM-1001 disetujui?",
+        "Keberatan atas banding SIM-1001 disetujui.",
     ] {
         for e in baca(teks) {
             assert_eq!(e.jenis, TidakJelas, "{teks}: {e:?}");
             assert_eq!((e.nominal, e.janji_sampai), (None, None), "{teks}");
         }
+    }
+    for teks in [
+        "Laporan SIM-1010 sudah kami teruskan ke tim terkait dan akan diprioritaskan.",
+        "Banding SIM-1001 sedang ditinjau.",
+    ] {
+        assert_eq!(
+            baca(teks)[0].jenis,
+            JenisKeputusan::BukanKeputusan,
+            "{teks}"
+        );
     }
     // Nomor dicocokkan utuh: SIM-1001 tidak ikut kalimat SIM-10010.
     let e = baca("Banding SIM-10010 ditolak. Banding SIM-1001 disetujui.");
@@ -1011,21 +1050,7 @@ async fn unggah_dan_hapus_menyinkronkan(db: PgPool) {
             vec![T("SIM-1001"), A(-5000.0), A(-5000.0), T("2026-12-10")],
         ],
     )]);
-    let mut badan =
-        b"--BATAS\r\nContent-Disposition: form-data; name=\"berkas\"; filename=\"a.xlsx\"\r\n\r\n"
-            .to_vec();
-    badan.extend_from_slice(&berkas);
-    badan.extend_from_slice(b"\r\n--BATAS--\r\n");
-    let permintaan = Request::builder()
-        .method("POST")
-        .uri("/api/laporan")
-        .header(HOST.0, HOST.1)
-        .header(ASAL.0, ASAL.1)
-        .header("cookie", &cookie)
-        .header("content-type", "multipart/form-data; boundary=BATAS")
-        .body(Body::from(badan))
-        .unwrap();
-    assert_eq!(app.clone().oneshot(permintaan).await.unwrap().status(), 200);
+    assert_eq!(unggah_laporan(&app, &cookie, &berkas).await.0, 200);
     assert_eq!(angka(&db, status).await, 1);
 }
 
@@ -1164,4 +1189,90 @@ async fn kunci_membaca_hari_terbaru(db: PgPool) {
         (mode.as_str(), hari.to_string().as_str()),
         ("contoh", "2027-01-07")
     );
+}
+
+#[sqlx::test]
+async fn pph_positif_pada_pesanan_tak_cocok_menahan_toko(db: PgPool) {
+    let (app, cookie) = contoh(&db).await;
+    jalankan(
+        &db,
+        "INSERT INTO komponen (ruang_id, pesanan_id, laporan_id, sheet, baris, nama, jumlah,
+           dilepas_pada, no_pengajuan)
+         SELECT c.ruang_id, p.id, c.laporan_id, c.sheet, 999, 'PPh 22', 100, '2026-09-10', 'uji'
+         FROM komponen c JOIN pesanan p ON p.nomor = 'SIM-1001' LIMIT 1",
+    )
+    .await;
+    jalankan(
+        &db,
+        "UPDATE pesanan SET total_cocok = false WHERE nomor = 'SIM-1001'",
+    )
+    .await;
+    let r = ringkasan(&app, &cookie).await;
+    assert_eq!(cari(&r, None)["butuh"], "cek_laporan", "{r}");
+}
+
+#[sqlx::test]
+async fn pencairan_tanpa_persetujuan_tidak_500(db: PgPool) {
+    let (app, cookie) = contoh(&db).await;
+    let id = id_kasus(&app, &cookie, "SIM-1002").await;
+    jalankan(
+        &db,
+        "UPDATE kasus SET status = 'ditahan', butuh = 'laporan_pencairan'
+         WHERE pesanan_id = (SELECT id FROM pesanan WHERE nomor = 'SIM-1002')",
+    )
+    .await;
+    jalankan(&db, "UPDATE keputusan SET aktif = false").await;
+    let k = lihat(&app, &cookie, &id).await;
+    assert_eq!(
+        k["pertanyaan"]["teks"],
+        "Laporanmu belum mencakup masa pencairan klaim ini. Unggah laporan periode itu, \
+         atau cek Seller Centre: apakah uangnya memang belum masuk?"
+    );
+}
+
+#[sqlx::test]
+async fn mode_balasan_dibaca_di_bawah_kunci(db: PgPool) {
+    let (app, cookie) = contoh(&db).await;
+    let mut tx = db.begin().await.unwrap();
+    sqlx::query("UPDATE ruang SET mode = 'sendiri'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let tugas = tokio::spawn(async move { ringkasan(&app, &cookie).await });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    tx.commit().await.unwrap();
+    assert_eq!(tugas.await.unwrap()["mode"], "sendiri");
+}
+
+#[sqlx::test]
+async fn pesan_nomor_angka_dibaca_ulang_saat_laporan_masuk(db: PgPool) {
+    let app = aplikasi(keadaan(db.clone()));
+    let cookie = ruang_baru(&app).await;
+    jalankan(
+        &db,
+        "INSERT INTO dokumen (ruang_id, asal, tanggal, teks)
+         SELECT id, 'tempel', '2026-12-08', 'Banding 2612081234 disetujui.' FROM ruang",
+    )
+    .await;
+    ringkasan(&app, &cookie).await;
+    let tanya = "SELECT count(*) FROM keputusan WHERE nomor_pesanan = '?' AND aktif";
+    assert_eq!(angka(&db, tanya).await, 1);
+    let berkas = buku(&[(
+        "Income",
+        vec![
+            vec![
+                T("No. Pesanan"),
+                T("Total Penghasilan"),
+                T("Ongkos Kirim Pengembalian Barang"),
+                T("Tanggal Dana Dilepaskan"),
+            ],
+            vec![T("2612081234"), A(-5000.0), A(-5000.0), T("2026-12-10")],
+        ],
+    )]);
+    let (kode, badan) = unggah_laporan(&app, &cookie, &berkas).await;
+    assert_eq!(kode, 200, "{badan}");
+    assert_eq!(angka(&db, tanya).await, 0);
+    let sql = "SELECT count(*) FROM keputusan
+               WHERE nomor_pesanan = '2612081234' AND jenis = 'banding_disetujui' AND aktif";
+    assert_eq!(angka(&db, sql).await, 1);
 }

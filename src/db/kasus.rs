@@ -6,7 +6,7 @@ use crate::{
     galat::Galat,
     uang::Rupiah,
 };
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use serde_json::Value;
 use sqlx::PgConnection;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -153,7 +153,12 @@ pub async fn muat(
             tanggal,
         };
         if angka.nama.eq_ignore_ascii_case("PPh 22") {
-            toko.total_cocok &= d.total_cocok || !di_jendela_pph(angka.tanggal);
+            // Nilai positif mengurangi tagihan (R29), jadi ikut harus cocok.
+            let kembali = angka.jumlah.0 > 0
+                && angka
+                    .tanggal
+                    .is_none_or(|t| (t.month() == 8 || t.month() == 9) && t.year() == 2026);
+            toko.total_cocok &= d.total_cocok || !(di_jendela_pph(angka.tanggal) || kembali);
             toko.komponen.push(angka.clone());
         }
         d.komponen.push(angka);
@@ -454,6 +459,26 @@ pub async fn pesan_belum_dibaca(
     .bind(ruang_id)
     .fetch_all(tx)
     .await?)
+}
+
+/// Pesan yang datang sebelum laporannya dibaca ulang begitu nomornya dikenal (nomor angka semua
+/// hanya terbaca lewat daftar pesanan). Koreksi penjual tidak disentuh.
+pub async fn baca_ulang_tanpa_nomor(tx: &mut PgConnection, ruang_id: Uuid) -> Result<(), Galat> {
+    sqlx::query(
+        "WITH q AS (
+           UPDATE keputusan k SET aktif = false
+           WHERE k.ruang_id = $1 AND k.aktif AND k.nomor_pesanan = '?' AND k.dibaca_oleh <> 'penjual'
+             AND EXISTS (SELECT 1 FROM dokumen d
+               JOIN pesanan p ON p.ruang_id = $1 AND strpos(d.teks, p.nomor) > 0
+               WHERE d.ruang_id = $1 AND d.id = k.dokumen_id)
+           RETURNING k.dokumen_id)
+         UPDATE dokumen SET dibaca_pada = NULL
+         WHERE ruang_id = $1 AND id IN (SELECT dokumen_id FROM q)",
+    )
+    .bind(ruang_id)
+    .execute(tx)
+    .await?;
+    Ok(())
 }
 
 /// Entri tanpa nomor pesanan disimpan sebagai `?` `tidak_jelas`, untuk ditanyakan ke penjual.
