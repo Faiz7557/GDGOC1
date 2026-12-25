@@ -8,6 +8,9 @@ pub struct Rupiah(pub i64);
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub struct UangSalah;
 
+// R11: satu nominal dari luar dibatasi, supaya penjumlahan tidak pernah meluap.
+const BATAS_NOMINAL: i64 = 1_000_000_000_000;
+
 impl Rupiah {
     pub fn baca(teks: &str) -> Result<Rupiah, UangSalah> {
         let mut s = teks.trim();
@@ -35,7 +38,8 @@ impl Rupiah {
         // Titik hanya pemisah ribuan; "12.34" tidak boleh terbaca 1234.
         let mut kelompok = s.split('.');
         let kepala = kelompok.next().unwrap_or_default();
-        if s.contains('.') && !(1..=3).contains(&kepala.len()) {
+        // "0.123" adalah desimal, bukan seratus dua puluh tiga.
+        if s.contains('.') && (!(1..=3).contains(&kepala.len()) || kepala.starts_with('0')) {
             return Err(UangSalah);
         }
         if kepala.is_empty() || kelompok.any(|k| k.len() != 3) {
@@ -49,15 +53,16 @@ impl Rupiah {
                 .and_then(|n| n.checked_add(angka.into()))
                 .ok_or(UangSalah)?;
         }
+        if n > BATAS_NOMINAL {
+            return Err(UangSalah);
+        }
         Ok(Rupiah(if negatif { -n } else { n }))
     }
 
     /// Hanya untuk sel angka Excel.
     pub fn dari_sel(sel: f64) -> Result<Rupiah, UangSalah> {
-        // Mulai 2^53, f64 tidak lagi membedakan bilangan bulat yang berdekatan.
-        const BATAS: f64 = (1u64 << 53) as f64;
         // NaN dan tak hingga punya fract() NaN, jadi ikut tertolak.
-        if sel.fract() == 0.0 && sel.abs() < BATAS {
+        if sel.fract() == 0.0 && sel.abs() <= BATAS_NOMINAL as f64 {
             Ok(Rupiah(sel as i64))
         } else {
             Err(UangSalah)
@@ -127,7 +132,7 @@ mod tests {
         ] {
             assert_eq!(Rupiah::baca(teks), Ok(Rupiah(n)), "{teks}");
         }
-        for teks in ["1.234,50", "12.34", "abc", "1.0000"] {
+        for teks in ["1.234,50", "12.34", "abc", "1.0000", "0.123", "01.234"] {
             assert!(Rupiah::baca(teks).is_err(), "{teks}");
         }
         assert!(Rupiah::dari_sel(1234.5).is_err());
@@ -158,12 +163,19 @@ mod tests {
     }
 
     #[test]
+    fn batas_satu_nominal() {
+        for n in [1_000_000_000_000, -1_000_000_000_000] {
+            assert_eq!(Rupiah::baca(&n.to_string()), Ok(Rupiah(n)));
+            assert_eq!(Rupiah::dari_sel(n as f64), Ok(Rupiah(n)));
+            let lewat = n + n.signum();
+            assert_eq!(Rupiah::baca(&lewat.to_string()), Err(UangSalah));
+            assert_eq!(Rupiah::dari_sel(lewat as f64), Err(UangSalah));
+        }
+    }
+
+    #[test]
     fn sel_excel() {
         assert_eq!(Rupiah::dari_sel(-22000.0), Ok(Rupiah(-22000)));
-        assert_eq!(
-            Rupiah::dari_sel(9_007_199_254_740_991.0),
-            Ok(Rupiah(9_007_199_254_740_991))
-        );
         for sel in [
             0.5,
             f64::NAN,

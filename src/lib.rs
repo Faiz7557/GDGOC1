@@ -1,6 +1,7 @@
 pub mod db;
 pub mod galat;
 pub mod kalender;
+pub mod laporan;
 pub mod rute;
 pub mod uang;
 

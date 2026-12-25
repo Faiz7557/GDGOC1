@@ -10,6 +10,7 @@ path = "api/index.rs"
 
 [dependencies]
 axum = "0.8"
+calamine = "0.41"
 chrono = { version = "0.4", default-features = false, features = ["now"] }
 # Dipakai sqlx juga; di sini hanya supaya bin/lokal membaca .env.
 dotenvy = "0.15"
@@ -21,8 +22,11 @@ tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
 tower = "0.5"
 uuid = "1"
 vercel_runtime = { version = "2.4", features = ["axum"] }
+# Hanya untuk memeriksa ukuran setelah dibuka; "deflate" sama dengan yang dipakai calamine.
+zip = { version = "9.10", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
+rust_xlsxwriter = "0.107"
 tower = { version = "0.5", features = ["util"] }
 
 [profile.dev]

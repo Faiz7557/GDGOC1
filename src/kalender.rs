@@ -105,9 +105,12 @@ mod tests {
 
     #[test]
     fn tengah_malam_wib() {
-        assert_eq!(
-            hari_ini_wib("2026-12-27T17:30:00Z".parse().unwrap()),
-            t("2026-12-28")
-        );
+        for (utc, wib) in [
+            ("2026-12-27T16:59:59Z", "2026-12-27"),
+            ("2026-12-27T17:00:00Z", "2026-12-28"),
+            ("2026-12-27T17:30:00Z", "2026-12-28"),
+        ] {
+            assert_eq!(hari_ini_wib(utc.parse().unwrap()), t(wib), "{utc}");
+        }
     }
 }
