@@ -11,6 +11,12 @@ const MAKS_PESANAN: usize = 2000;
 // Teks bersama bisa dirujuk berulang kali, jadi jumlah sel dan panjangnya dibatasi sendiri.
 const MAKS_SEL: usize = 500_000;
 const MAKS_TEKS: usize = 300;
+// Batas satu sel Excel. Dihitung dalam byte supaya pemeriksaannya O(1) per rujukan.
+const MAKS_ISI_SEL: usize = 32_767;
+const MAKS_KOLOM: usize = 200;
+const TERLALU_PANJANG: &str = "#TERLALU_PANJANG";
+// Mulai 2^53, f64 tidak lagi membedakan bilangan bulat yang berdekatan.
+const BATAS_BULAT: f64 = (1u64 << 53) as f64;
 const MAKS_PERINGATAN: usize = 200;
 const BARIS_JUDUL: u32 = 20;
 
@@ -116,6 +122,7 @@ pub enum GalatLaporan {
     BukanXlsx,
     TerlaluBesar,
     KolomHilang(&'static str),
+    TerlaluBanyakKolom,
 }
 
 impl std::fmt::Display for GalatLaporan {
@@ -123,6 +130,7 @@ impl std::fmt::Display for GalatLaporan {
         match self {
             Self::BukanXlsx => f.write_str("Berkas ini bukan .xlsx."),
             Self::TerlaluBesar => f.write_str("Berkas terlalu besar."),
+            Self::TerlaluBanyakKolom => f.write_str("Baris judul memuat lebih dari 200 kolom."),
             Self::KolomHilang(kolom) => write!(f, "Kolom wajib tidak ditemukan: {kolom}"),
         }
     }
@@ -209,8 +217,11 @@ fn potong(teks: &str, n: usize) -> String {
     teks.trim().chars().take(n).collect()
 }
 
-fn cari_judul(lembar: &Lembar, cocok: impl Fn(&Judul) -> bool) -> Option<Judul> {
-    lembar
+fn cari_judul(
+    lembar: &Lembar,
+    cocok: impl Fn(&Judul) -> bool,
+) -> Result<Option<Judul>, GalatLaporan> {
+    let judul = lembar
         .baris
         .range(..BARIS_JUDUL)
         .map(|(&baris, isi)| Judul {
@@ -229,7 +240,12 @@ fn cari_judul(lembar: &Lembar, cocok: impl Fn(&Judul) -> bool) -> Option<Judul> 
                 })
                 .collect(),
         })
-        .find(|j| cocok(j))
+        .find(|j| cocok(j));
+    // Banyak pencarian berikutnya berbiaya kolom x baris.
+    match judul {
+        Some(j) if j.kolom.len() > MAKS_KOLOM => Err(GalatLaporan::TerlaluBanyakKolom),
+        j => Ok(j),
+    }
 }
 
 fn teks(isi: &BTreeMap<u32, Sel>, kolom: Option<u32>, n: usize) -> String {
@@ -246,6 +262,25 @@ fn uang(isi: &BTreeMap<u32, Sel>, kolom: u32) -> Result<Rupiah, UangSalah> {
         Some(Sel::Teks(t)) => Rupiah::baca(t),
         Some(Sel::Angka(a)) => Rupiah::dari_sel(*a),
         Some(Sel::Tanggal(_)) => Err(UangSalah),
+    }
+}
+
+/// Untuk kolom asing: angka yang gagal dibaca (desimal) tetap dianggap angka.
+fn mirip_uang(sel: &Sel) -> bool {
+    match sel {
+        // Di atas batas nominal hampir pasti nomor telepon atau resi.
+        Sel::Angka(a) => *a != 0.0 && (a.fract() != 0.0 || Rupiah::dari_sel(*a).is_ok()),
+        Sel::Teks(t) => {
+            let angka = t.trim_start_matches(['-', '(', ' ']).trim_end_matches(')');
+            let desimal = angka.contains(',')
+                && angka.starts_with(|c: char| c.is_ascii_digit())
+                && angka
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || ".,".contains(c));
+            // Awalan nol berarti telepon atau kode, bukan uang.
+            desimal || (!t.starts_with('0') && Rupiah::baca(t).is_ok_and(|n| n != Rupiah(0)))
+        }
+        Sel::Tanggal(_) => false,
     }
 }
 
@@ -313,12 +348,10 @@ fn baca_tanggal(
 
 /// `Err` berisi kode peringatan.
 fn nomor(sel: Option<&Sel>) -> Result<Option<String>, &'static str> {
-    // Mulai 2^53, f64 tidak lagi membedakan bilangan bulat yang berdekatan.
-    const BATAS: f64 = (1u64 << 53) as f64;
     let teks = match sel {
         None => return Ok(None),
-        Some(Sel::Angka(a)) if a.fract() == 0.0 && a.abs() < BATAS => (*a as i64).to_string(),
-        Some(Sel::Angka(a)) if a.abs() >= BATAS => return Err("nomor_tidak_utuh"),
+        Some(Sel::Angka(a)) if a.fract() == 0.0 && a.abs() < BATAS_BULAT => (*a as i64).to_string(),
+        Some(Sel::Angka(a)) if a.abs() >= BATAS_BULAT => return Err("nomor_tidak_utuh"),
         Some(Sel::Teks(t)) if matches!(t.trim(), "" | "-") => return Ok(None),
         Some(Sel::Teks(t)) => t.trim().to_string(),
         Some(_) => return Err("nomor_tidak_sah"),
@@ -362,28 +395,40 @@ fn baca_lembar(isi: &[u8]) -> Result<Vec<Lembar>, GalatLaporan> {
         return Err(GalatLaporan::TerlaluBesar);
     }
     let mut jumlah = 0;
+    // Teks bersama dirujuk berulang kali; yang dibatasi total byte yang benar-benar dibaca.
+    let mut byte_teks = 0;
     let mut hasil = Vec::new();
     for nama in nama {
         let mut baris = Baris::new();
         let mut pembaca = buku.worksheet_cells_reader(&nama).map_err(rusak)?;
         while let Some(sel) = pembaca.next_cell().map_err(rusak)? {
             let (r, c) = sel.get_position();
+            jumlah += 1;
+            if jumlah > MAKS_SEL {
+                return Err(GalatLaporan::TerlaluBesar);
+            }
+            let mut dari_teks = |t: &str| {
+                if t.len() > MAKS_ISI_SEL {
+                    return Ok(Sel::Teks(TERLALU_PANJANG.into()));
+                }
+                byte_teks += t.len() as u64;
+                if byte_teks > MAKS_DIBUKA {
+                    return Err(GalatLaporan::TerlaluBesar);
+                }
+                Ok(Sel::Teks(potong(t, MAKS_TEKS)))
+            };
             let nilai = match sel.get_value() {
                 DataRef::Empty => continue,
                 DataRef::String(t) | DataRef::DateTimeIso(t) | DataRef::DurationIso(t) => {
-                    Sel::Teks(potong(t, MAKS_TEKS))
+                    dari_teks(t)?
                 }
-                DataRef::SharedString(t) => Sel::Teks(potong(t, MAKS_TEKS)),
+                DataRef::SharedString(t) => dari_teks(t)?,
                 DataRef::Float(a) => Sel::Angka(*a),
                 DataRef::Int(a) => Sel::Angka(*a as f64),
                 DataRef::DateTime(d) => Sel::Tanggal(dari_excel(*d)),
                 DataRef::Bool(b) => Sel::Teks(b.to_string()),
                 DataRef::Error(_) => Sel::Teks("#GALAT".into()),
             };
-            jumlah += 1;
-            if jumlah > MAKS_SEL {
-                return Err(GalatLaporan::TerlaluBesar);
-            }
             baris.entry(r).or_default().insert(c, nilai);
         }
         hasil.push(Lembar {
@@ -421,7 +466,7 @@ fn urai_pesanan(lembar: &[Lembar]) -> Result<Laporan, GalatLaporan> {
     let mut hilang = NO_PESANAN;
     let mut ketemu = false;
     for l in lembar {
-        let Some(judul) = cari_judul(l, |j| j.kolom(NO_PESANAN).is_some()) else {
+        let Some(judul) = cari_judul(l, |j| j.kolom(NO_PESANAN).is_some())? else {
             continue;
         };
         let Some(k_status) = judul.kolom("Status Pesanan") else {
@@ -475,6 +520,7 @@ fn urai_pesanan(lembar: &[Lembar]) -> Result<Laporan, GalatLaporan> {
 
 struct BarisMentah {
     baris: u32,
+    no_pengajuan: String,
     dibuat: Option<NaiveDate>,
     komponen: Vec<(String, Rupiah)>,
     rusak: bool,
@@ -482,10 +528,61 @@ struct BarisMentah {
 
 struct Kelompok {
     nomor: String,
-    no_pengajuan: String,
     dilepas: Option<NaiveDate>,
     sheet: String,
+    /// Sheet-nya punya kolom jenis baris, jadi semua baris di sini baris pesanan.
+    berjenis: bool,
     isi: Vec<BarisMentah>,
+}
+
+#[derive(Default)]
+struct Pengumpul {
+    kelompok: Vec<Kelompok>,
+    letak: HashMap<(String, Option<NaiveDate>), usize>,
+    /// Kelompok terakhir tiap pesanan; sekaligus daftar pesanan unik.
+    terakhir: HashMap<String, usize>,
+}
+
+impl Pengumpul {
+    fn tambah(
+        &mut self,
+        nomor: String,
+        dilepas: Option<NaiveDate>,
+        sheet: &str,
+        berjenis: bool,
+        baris: BarisMentah,
+    ) -> Result<(), GalatLaporan> {
+        let terakhir = self.terakhir.get(&nomor).copied();
+        if terakhir.is_none() && self.terakhir.len() == MAKS_PESANAN {
+            return Err(GalatLaporan::TerlaluBesar);
+        }
+        // Baris produk sering tidak bertanggal; ia ikut kelompok pesanannya.
+        let cocok = match dilepas {
+            None => terakhir,
+            Some(_) => self
+                .letak
+                .get(&(nomor.clone(), dilepas))
+                .copied()
+                .or(terakhir.filter(|&i| self.kelompok[i].dilepas.is_none())),
+        };
+        let i = cocok.unwrap_or_else(|| {
+            self.kelompok.push(Kelompok {
+                nomor: nomor.clone(),
+                dilepas,
+                sheet: sheet.to_string(),
+                berjenis,
+                isi: Vec::new(),
+            });
+            self.kelompok.len() - 1
+        });
+        if let Some(d) = dilepas {
+            self.kelompok[i].dilepas = Some(d);
+            self.letak.insert((nomor.clone(), dilepas), i);
+        }
+        self.terakhir.insert(nomor, i);
+        self.kelompok[i].isi.push(baris);
+        Ok(())
+    }
 }
 
 fn jumlahkan<'a>(deret: impl Iterator<Item = &'a BarisMentah>) -> Vec<(String, Rupiah)> {
@@ -500,24 +597,29 @@ fn jumlahkan<'a>(deret: impl Iterator<Item = &'a BarisMentah>) -> Vec<(String, R
 }
 
 /// TRD 7 butir 6: baris pertama adalah ringkasan bila sama dengan jumlah baris sesudahnya.
-/// Kolom yang tidak diisi di baris rincian diabaikan.
+/// Kolom yang tidak diisi di baris rincian diabaikan. Tiap rincian dibulatkan sendiri,
+/// jadi selisih yang wajar satu rupiah per baris (R17).
 fn pertama_ringkasan(isi: &[BarisMentah]) -> bool {
     let Some((pertama, lain)) = isi.split_first() else {
         return false;
     };
-    let rincian = jumlahkan(lain.iter());
+    let toleransi = lain.len() as u64;
     let mut ada = false;
-    rincian.iter().filter(|r| r.1 != Rupiah(0)).all(|r| {
-        ada = true;
-        pertama.komponen.contains(r)
-    }) && ada
+    jumlahkan(lain.iter())
+        .iter()
+        .filter(|r| r.1 != Rupiah(0))
+        .all(|(nama, n)| {
+            let awal = pertama.komponen.iter().find(|k| k.0 == *nama);
+            ada |= awal.is_some();
+            (awal.map_or(0, |k| k.1.0) - n.0).unsigned_abs() <= toleransi
+        })
+        && ada
 }
 
 fn kelompokkan(
     l: &Lembar,
     judul: &Judul,
-    letak: &mut HashMap<(String, String, Option<NaiveDate>), usize>,
-    hasil: &mut Vec<Kelompok>,
+    kumpulan: &mut Pengumpul,
     catatan: &mut Catatan,
 ) -> Result<(), GalatLaporan> {
     let k_nomor = judul.kolom(NO_PESANAN);
@@ -526,6 +628,15 @@ fn kelompokkan(
     let k_dilepas = judul.kolom("Tanggal Dana Dilepaskan");
     if judul.kolom(TOTAL).is_none() {
         return Err(GalatLaporan::KolomHilang(TOTAL));
+    }
+    for (nama, kolom) in [
+        ("Waktu Pesanan Dibuat", k_dibuat),
+        ("Tanggal Dana Dilepaskan", k_dilepas),
+    ] {
+        if kolom.is_none() {
+            let pesan = format!("Kolom \"{nama}\" tidak ada.");
+            catatan.tambah("kolom_hilang", pesan, &l.nama, None);
+        }
     }
 
     let mut rupiah: Vec<(u32, String)> = Vec::new();
@@ -547,17 +658,26 @@ fn kelompokkan(
 
     // Nama kolom jenis baris tidak diketahui, jadi dikenali dari isinya.
     let data = || l.baris.range(judul.baris + 1..);
-    let nilai = |isi: &BTreeMap<u32, Sel>, c: u32| rapikan(&teks(isi, Some(c), 10));
-    let k_jenis = judul.kolom.iter().map(|k| k.0).find(|&c| {
-        data().any(|(_, isi)| nilai(isi, c) == "sku")
-            && data().any(|(_, isi)| matches!(nilai(isi, c).as_str(), "order" | "pesanan"))
-    });
+    let adalah = |sel: Option<&Sel>, kata: &str| matches!(sel, Some(Sel::Teks(t)) if t.eq_ignore_ascii_case(kata));
+    let (mut ada_sku, mut ada_order) = (HashSet::new(), HashSet::new());
+    for (&c, sel) in data().flat_map(|(_, isi)| isi) {
+        if adalah(Some(sel), "sku") {
+            ada_sku.insert(c);
+        } else if adalah(Some(sel), "order") || adalah(Some(sel), "pesanan") {
+            ada_order.insert(c);
+        }
+    }
+    let k_jenis = judul
+        .kolom
+        .iter()
+        .map(|k| k.0)
+        .find(|c| ada_sku.contains(c) && ada_order.contains(c));
 
     let mut hanya_sku = Vec::new();
     for (&r, isi) in data() {
         let baris = r + 1;
         let nomor = nomor(k_nomor.and_then(|c| isi.get(&c)));
-        if k_jenis.is_some_and(|c| nilai(isi, c) == "sku") {
+        if k_jenis.is_some_and(|c| adalah(isi.get(&c), "sku")) {
             if let Ok(Some(n)) = nomor {
                 hanya_sku.push((n, baris));
             }
@@ -579,12 +699,7 @@ fn kelompokkan(
 
         // Hanya peringatan; bila kolom asing itu memang uang, pencocokan total yang menandainya.
         lain.retain(|&(c, nama)| {
-            let berangka = match isi.get(&c) {
-                // Awalan nol berarti telepon atau kode, bukan uang.
-                Some(Sel::Teks(t)) if t.trim().starts_with('0') => false,
-                Some(Sel::Teks(_) | Sel::Angka(_)) => uang(isi, c).is_ok_and(|n| n != Rupiah(0)),
-                _ => false,
-            };
+            let berangka = isi.get(&c).is_some_and(mirip_uang);
             if berangka {
                 let pesan = format!("Kolom \"{nama}\" berisi angka tetapi tidak dikenal.");
                 catatan.tambah("kolom_tidak_dikenal", pesan, &l.nama, Some(baris));
@@ -603,31 +718,31 @@ fn kelompokkan(
         }
         let dibuat = baca_tanggal(isi, k_dibuat, &l.nama, baris, catatan);
         let dilepas = baca_tanggal(isi, k_dilepas, &l.nama, baris, catatan);
-        let no_pengajuan = teks(isi, k_pengajuan, 100);
+        let no_pengajuan = match k_pengajuan.and_then(|c| isi.get(&c)) {
+            Some(Sel::Angka(a)) if a.abs() >= BATAS_BULAT => {
+                let pesan = "No. Pengajuan tidak utuh, dikosongkan.".to_string();
+                catatan.tambah("nomor_tidak_utuh", pesan, &l.nama, Some(baris));
+                rusak = true;
+                String::new()
+            }
+            _ => Some(teks(isi, k_pengajuan, 100))
+                .filter(|t| t != "-")
+                .unwrap_or_default(),
+        };
 
-        let kunci = (nomor.clone(), no_pengajuan.clone(), dilepas);
-        let i = *letak.entry(kunci).or_insert_with(|| {
-            hasil.push(Kelompok {
-                nomor,
-                no_pengajuan,
-                dilepas,
-                sheet: l.nama.clone(),
-                isi: Vec::new(),
-            });
-            hasil.len() - 1
-        });
-        hasil[i].isi.push(BarisMentah {
+        let mentah = BarisMentah {
             baris,
+            no_pengajuan,
             dibuat,
             komponen,
             rusak,
-        });
+        };
+        kumpulan.tambah(nomor, dilepas, &l.nama, k_jenis.is_some(), mentah)?;
     }
 
     if !hanya_sku.is_empty() {
-        let ada: HashSet<&str> = hasil.iter().map(|k| k.nomor.as_str()).collect();
         for (n, baris) in hanya_sku {
-            if !ada.contains(n.as_str()) {
+            if !kumpulan.terakhir.contains_key(&n) {
                 let pesan = "Hanya ada baris produk tanpa baris pesanan, dilewati.".to_string();
                 catatan.tambah("hanya_baris_sku", pesan, &l.nama, Some(baris));
             }
@@ -641,13 +756,13 @@ fn urai_penghasilan(
     penghasilan: &[&Lembar],
 ) -> Result<Penghasilan, GalatLaporan> {
     let mut catatan = Catatan::default();
-    let (mut letak, mut kelompok) = (HashMap::new(), Vec::new());
+    let mut kumpulan = Pengumpul::default();
     let mut ketemu = false;
     for l in penghasilan {
-        match cari_judul(l, |j| j.kolom(NO_PESANAN).is_some()) {
+        match cari_judul(l, |j| j.kolom(NO_PESANAN).is_some())? {
             Some(judul) => {
                 ketemu = true;
-                kelompokkan(l, &judul, &mut letak, &mut kelompok, &mut catatan)?;
+                kelompokkan(l, &judul, &mut kumpulan, &mut catatan)?;
             }
             None if l.baris.is_empty() => {}
             None => {
@@ -659,11 +774,6 @@ fn urai_penghasilan(
     if !ketemu {
         return Err(GalatLaporan::KolomHilang(NO_PESANAN));
     }
-    let unik: HashSet<&str> = kelompok.iter().map(|k| k.nomor.as_str()).collect();
-    if unik.len() > MAKS_PESANAN {
-        return Err(GalatLaporan::TerlaluBesar);
-    }
-
     let mut bermasalah = HashSet::new();
     let (mut dari, mut sampai) = (None, None);
     let mut penyesuaian = Vec::new();
@@ -672,29 +782,52 @@ fn urai_penghasilan(
         match rapikan(&l.nama).as_str() {
             "summary" => (dari, sampai) = urai_periode(l, &mut catatan),
             "adjustment" => {
-                urai_penyesuaian(l, &mut penyesuaian, &mut bermasalah, &mut catatan);
+                urai_penyesuaian(l, &mut penyesuaian, &mut bermasalah, &mut catatan)?;
             }
             "shipping fee discrepancy" => {
-                urai_selisih(l, &mut selisih, &mut bermasalah, &mut catatan);
+                urai_selisih(l, &mut selisih, &mut bermasalah, &mut catatan)?;
             }
             _ => {}
         }
     }
 
-    let pesanan = kelompok
-        .into_iter()
-        .map(|k| {
-            let ringkas = pertama_ringkasan(&k.isi);
-            if ringkas {
-                let pesan = "Baris rincian produk tidak dijumlahkan lagi.".to_string();
-                catatan.tambah(
-                    "baris_rincian_dilewati",
-                    pesan,
-                    &k.sheet,
-                    Some(k.isi[1].baris),
-                );
+    let mut pesanan = Vec::new();
+    for k in kumpulan.kelompok {
+        let ganda = !k.berjenis && k.isi.len() > 1;
+        let ringkas = ganda && pertama_ringkasan(&k.isi);
+        if ringkas {
+            let pesan = "Baris rincian produk tidak dijumlahkan lagi.".to_string();
+            let baris = Some(k.isi[1].baris);
+            catatan.tambah("baris_rincian_dilewati", pesan, &k.sheet, baris);
+        } else if ganda {
+            let pesan = format!(
+                "Beberapa baris pesanan {} dijumlahkan; periksa totalnya.",
+                k.nomor
+            );
+            let baris = Some(k.isi[0].baris);
+            catatan.tambah("baris_dijumlahkan", pesan, &k.sheet, baris);
+        }
+        let cocok =
+            (ringkas || !ganda) && !k.isi.iter().any(|b| b.rusak) && !bermasalah.contains(&k.nomor);
+
+        let bagian: Vec<(String, Vec<&BarisMentah>)> = if ringkas {
+            let pengajuan = k.isi.iter().find(|b| !b.no_pengajuan.is_empty());
+            let pengajuan = pengajuan.map_or_else(String::new, |b| b.no_pengajuan.clone());
+            vec![(pengajuan, vec![&k.isi[0]])]
+        } else {
+            let mut bagian: Vec<(String, Vec<&BarisMentah>)> = Vec::new();
+            let mut letak = HashMap::new();
+            for b in &k.isi {
+                let i = *letak.entry(&b.no_pengajuan).or_insert_with(|| {
+                    bagian.push((b.no_pengajuan.clone(), Vec::new()));
+                    bagian.len() - 1
+                });
+                bagian[i].1.push(b);
             }
-            let komponen = jumlahkan(k.isi.iter().take(if ringkas { 1 } else { k.isi.len() }));
+            bagian
+        };
+        for (no_pengajuan, isi) in bagian {
+            let komponen = jumlahkan(isi.iter().copied());
             let (mut total, mut rincian) = (Rupiah(0), Rupiah(0));
             for (nama, n) in &komponen {
                 match nama.as_str() {
@@ -703,21 +836,21 @@ fn urai_penghasilan(
                     _ => rincian = rincian + *n,
                 }
             }
-            let total_cocok = (total - rincian).0.abs() <= 1
-                && !k.isi.iter().any(|b| b.rusak)
-                && !bermasalah.contains(&k.nomor);
-            BarisPenghasilan {
-                total_cocok,
-                komponen,
+            // Baris yang dijumlahkan tanpa kepastian sudah ditandai tidak cocok di atas (R17).
+            // Toleransi ringkasan hanya untuk membandingkan rincian, bukan total.
+            let total_cocok = cocok && (total - rincian).0.abs() <= 1;
+            pesanan.push(BarisPenghasilan {
+                nomor: k.nomor.clone(),
+                no_pengajuan,
                 dibuat: k.isi.iter().find_map(|b| b.dibuat),
-                baris: k.isi[0].baris,
-                nomor: k.nomor,
-                no_pengajuan: k.no_pengajuan,
                 dilepas: k.dilepas,
-                sheet: k.sheet,
-            }
-        })
-        .collect();
+                komponen,
+                total_cocok,
+                sheet: k.sheet.clone(),
+                baris: isi[0].baris,
+            });
+        }
+    }
 
     Ok(Penghasilan {
         dari,
@@ -753,20 +886,23 @@ fn urai_penyesuaian(
     hasil: &mut Vec<BarisPenyesuaian>,
     bermasalah: &mut HashSet<String>,
     catatan: &mut Catatan,
-) {
+) -> Result<(), GalatLaporan> {
     const TIPE: &str = "Tipe Penyesuaian";
     const JUMLAH: &str = "Biaya Penyesuaian";
     let judul = cari_judul(l, |j| {
         j.kolom.first().is_some_and(|k| rapikan(&k.1) == "no.") && j.kolom(TIPE).is_some()
-    });
+    })?;
     let Some((judul, k_jumlah)) = judul.and_then(|j| j.kolom(JUMLAH).map(|c| (j, c))) else {
         if !l.baris.is_empty() {
             let pesan = format!("Kolom \"{TIPE}\" atau \"{JUMLAH}\" tidak ditemukan.");
             catatan.tambah("sheet_tidak_terbaca", pesan, &l.nama, None);
         }
-        return;
+        return Ok(());
     };
     let k_nomor = judul.kolom(NO_PESANAN);
+    let k_tipe = judul.kolom(TIPE);
+    let k_tanggal = judul.kolom("Tanggal Penyesuaian");
+    let k_alasan = judul.kolom("Alasan");
     for (&r, isi) in l.baris.range(judul.baris + 1..) {
         let baris = r + 1;
         let jumlah_baris = isi.values().any(
@@ -790,22 +926,23 @@ fn urai_penyesuaian(
                 continue;
             }
         };
-        let tipe = teks(isi, judul.kolom(TIPE), 100);
+        let tipe = teks(isi, k_tipe, 100);
         if tipe.is_empty() {
             let pesan = format!("Baris tanpa \"{TIPE}\" dilewati.");
             catatan.tambah("tipe_kosong", pesan, &l.nama, Some(baris));
+            bermasalah.extend(nomor_pesanan);
             continue;
         }
-        let k_tanggal = judul.kolom("Tanggal Penyesuaian");
         hasil.push(BarisPenyesuaian {
             tanggal: baca_tanggal(isi, k_tanggal, &l.nama, baris, catatan),
             tipe,
-            alasan: teks(isi, judul.kolom("Alasan"), MAKS_TEKS),
+            alasan: teks(isi, k_alasan, MAKS_TEKS),
             jumlah,
             nomor_pesanan,
             baris,
         });
     }
+    Ok(())
 }
 
 fn urai_selisih(
@@ -813,10 +950,10 @@ fn urai_selisih(
     hasil: &mut Vec<BarisSelisih>,
     bermasalah: &mut HashSet<String>,
     catatan: &mut Catatan,
-) {
+) -> Result<(), GalatLaporan> {
     const ESTIMASI: &str = "Estimasi Ongkos Kirim";
     const AKTUAL: &str = "Ongkos Kirim yang Dibayarkan";
-    let judul = cari_judul(l, |j| j.kolom(NO_PESANAN).is_some());
+    let judul = cari_judul(l, |j| j.kolom(NO_PESANAN).is_some())?;
     let kolom = judul.and_then(|j| {
         let (e, a) = (j.awalan(ESTIMASI)?, j.awalan(AKTUAL)?);
         Some((j, e, a))
@@ -826,9 +963,10 @@ fn urai_selisih(
             let pesan = format!("Kolom \"{ESTIMASI}\" atau \"{AKTUAL}\" tidak ditemukan.");
             catatan.tambah("sheet_tidak_terbaca", pesan, &l.nama, None);
         }
-        return;
+        return Ok(());
     };
     let k_nomor = judul.kolom(NO_PESANAN);
+    let k_alasan = judul.awalan("Discrepancy reason");
     let mut sudah = HashSet::new();
     for (&r, isi) in l.baris.range(judul.baris + 1..) {
         let baris = r + 1;
@@ -862,8 +1000,9 @@ fn urai_selisih(
             // Potongan ditulis negatif di sebagian laporan; database menyimpan besarnya.
             estimasi: Rupiah(estimasi.0.abs()),
             aktual: Rupiah(aktual.0.abs()),
-            alasan: teks(isi, judul.awalan("Discrepancy reason"), MAKS_TEKS),
+            alasan: teks(isi, k_alasan, MAKS_TEKS),
             baris,
         });
     }
+    Ok(())
 }

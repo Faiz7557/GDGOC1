@@ -1,6 +1,6 @@
 // Berkas uji .xlsx dan .zip dibuat di memori.
 use rust_xlsxwriter::Workbook;
-use std::io::{Cursor, Write};
+use std::io::{Cursor, Read, Write};
 
 #[derive(Clone)]
 pub enum S {
@@ -64,4 +64,23 @@ pub fn palsukan_ukuran(mut zip: Vec<u8>, nama: &str, ukuran: u32) -> Vec<u8> {
         zip[awal..awal + 4].copy_from_slice(&ukuran.to_le_bytes());
     }
     zip
+}
+
+/// Ganti isi satu entri zip, untuk bentuk xlsx yang tidak bisa ditulis rust_xlsxwriter.
+pub fn ganti_isi(zip: &[u8], nama: &str, ubah: impl Fn(String) -> String) -> Vec<u8> {
+    let mut lama = zip::ZipArchive::new(Cursor::new(zip)).unwrap();
+    let mut baru = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for i in 0..lama.len() {
+        let mut entri = lama.by_index(i).unwrap();
+        let judul = entri.name().unwrap().into_owned();
+        let mut isi = Vec::new();
+        entri.read_to_end(&mut isi).unwrap();
+        if judul == nama {
+            isi = ubah(String::from_utf8(isi).unwrap()).into_bytes();
+        }
+        baru.start_file(judul, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        baru.write_all(&isi).unwrap();
+    }
+    baru.finish().unwrap().into_inner()
 }

@@ -409,5 +409,220 @@ fn baris_sku_tidak_menggandakan() {
     ]);
     assert_eq!(p.pesanan.len(), 1);
     assert_eq!(nilai(&p.pesanan[0], "Harga Produk"), Some(10000));
+    assert_eq!(kode(&p), ["baris_dijumlahkan"]);
+    assert!(p.peringatan[0].pesan.contains("SIM-0001"));
+    assert!(!p.pesanan[0].total_cocok);
+}
+
+fn ajuan(mut baris: Vec<S>, pengajuan: &'static str) -> Vec<S> {
+    baris[1] = T(pengajuan);
+    baris
+}
+
+fn satu_ringkasan(p: &Penghasilan) {
+    assert_eq!(p.pesanan.len(), 1, "{:?}", p.pesanan);
+    assert_eq!(nilai(&p.pesanan[0], "Total Penghasilan"), Some(9000));
     assert!(p.pesanan[0].total_cocok);
+}
+
+#[test]
+fn sku_beda_pengajuan_tidak_menggandakan() {
+    let p = satu_sheet(vec![
+        judul(),
+        ajuan(pesanan(T("SIM-0001"), 9000.0, 10000.0, -1000.0), "-"),
+        ajuan(pesanan(T("SIM-0001"), 3600.0, 4000.0, -400.0), "PJ-1"),
+        ajuan(pesanan(T("SIM-0001"), 5400.0, 6000.0, -600.0), "-"),
+    ]);
+    satu_ringkasan(&p);
+    assert_eq!(p.pesanan[0].no_pengajuan, "PJ-1");
+}
+
+#[test]
+fn sku_tanpa_tanggal_tidak_menggandakan() {
+    let mut a = pesanan(T("SIM-0001"), 3600.0, 4000.0, -400.0);
+    let mut b = pesanan(T("SIM-0001"), 5400.0, 6000.0, -600.0);
+    (a[3], b[3]) = (K, T("-"));
+    let p = satu_sheet(vec![
+        judul(),
+        pesanan(T("SIM-0001"), 9000.0, 10000.0, -1000.0),
+        a,
+        b,
+    ]);
+    satu_ringkasan(&p);
+    assert_eq!(p.pesanan[0].dilepas, tgl("2026-12-10"));
+}
+
+#[test]
+fn pembulatan_rincian_ditoleransi() {
+    let sku = || pesanan(T("SIM-0001"), 3000.0, 3333.0, -333.0);
+    let p = satu_sheet(vec![
+        judul(),
+        pesanan(T("SIM-0001"), 9000.0, 10000.0, -1000.0),
+        sku(),
+        sku(),
+        sku(),
+    ]);
+    satu_ringkasan(&p);
+}
+
+#[test]
+fn ringkasan_beda_dengan_rincian_ditandai() {
+    let mut j = judul();
+    j.push(T("Ongkir Dibayar Pembeli"));
+    let mut ringkasan = pesanan(T("SIM-0001"), 9500.0, 10000.0, -1000.0);
+    ringkasan.push(A(500.0));
+    let p = satu_sheet(vec![
+        j,
+        ringkasan,
+        pesanan(T("SIM-0001"), 3600.0, 4000.0, -400.0),
+        pesanan(T("SIM-0001"), 5400.0, 6000.0, -600.0),
+    ]);
+    assert_eq!(kode(&p), ["baris_dijumlahkan"]);
+    assert!(!p.pesanan[0].total_cocok);
+}
+
+/// Batasnya longgar; kode lama butuh puluhan detik.
+fn cepat(isi: &[u8]) -> Result<Laporan, GalatLaporan> {
+    assert!(isi.len() < 4 * 1024 * 1024, "{}", isi.len());
+    let mulai = std::time::Instant::now();
+    let hasil = urai(isi);
+    assert!(mulai.elapsed().as_secs() < 10, "{:?}", mulai.elapsed());
+    hasil
+}
+
+#[test]
+fn teks_raksasa_berulang_tidak_menghabiskan_cpu() {
+    let mut j = judul();
+    j.push(T("Biaya Ajaib"));
+    let mut baris = vec![j];
+    for _ in 0..2000 {
+        let mut b = pesanan(T("SIM-0001"), 9000.0, 10000.0, -1000.0);
+        b.push(T("RAKSASA"));
+        baris.push(b);
+    }
+    let isi = ganti_isi(&buku(&[("Income", baris)]), "xl/sharedStrings.xml", |xml| {
+        let raksasa = format!("<t xml:space=\"preserve\">{}</t>", " ".repeat(10 << 20));
+        assert!(xml.contains("<t>RAKSASA</t>"));
+        xml.replace("<t>RAKSASA</t>", &raksasa)
+    });
+    assert!(cepat(&isi).is_ok());
+}
+
+#[test]
+fn kolom_judul_terlalu_banyak_ditolak() {
+    let mut j = judul();
+    j.resize_with(1000, || T("Lain"));
+    let mut baris = vec![j];
+    baris.extend((0..40_000).map(|_| vec![T("SIM-0001")]));
+    let galat = cepat(&buku(&[("Income", baris)])).unwrap_err();
+    assert_eq!(galat, GalatLaporan::TerlaluBanyakKolom);
+}
+
+#[test]
+fn berhenti_di_pesanan_ke_2001() {
+    let mut baris = vec![judul()];
+    baris.extend((0..2001).map(|i| pesanan(A(f64::from(100_000 + i)), 1.0, 1.0, 0.0)));
+    // Sheet kedua sengaja cacat: tidak boleh sampai dibaca.
+    let isi = buku(&[
+        ("Penghasilan - 1", baris),
+        ("Penghasilan - 2", vec![vec![T("No. Pesanan")]]),
+    ]);
+    assert_eq!(urai(&isi).unwrap_err(), GalatLaporan::TerlaluBesar);
+}
+
+#[test]
+fn sel_kosong_ikut_dihitung() {
+    let isi = ganti_isi(
+        &buku(&[("Income", vec![judul()])]),
+        "xl/worksheets/sheet1.xml",
+        |xml| {
+            let kosong = format!("<row r=\"2\">{}</row></sheetData>", "<c/>".repeat(500_001));
+            xml.replace("</sheetData>", &kosong)
+        },
+    );
+    assert_eq!(cepat(&isi).unwrap_err(), GalatLaporan::TerlaluBesar);
+}
+
+#[test]
+fn kolom_asing_angka_rusak_tetap_diperingatkan() {
+    for sel in [A(-500.5), T("1.234,50"), T("-500,5")] {
+        let mut j = judul();
+        j.extend([T("Biaya Ajaib"), T("Tanggal Lain")]);
+        let mut b = pesanan(T("SIM-0001"), 9000.0, 10000.0, -1000.0);
+        b.extend([sel, T("2026-12-02")]);
+        let p = satu_sheet(vec![j, b]);
+        assert_eq!(kode(&p), ["kolom_tidak_dikenal"]);
+        assert!(p.peringatan[0].pesan.contains("Biaya Ajaib"));
+    }
+}
+
+#[test]
+fn kolom_tanggal_hilang_diperingatkan() {
+    let p = satu_sheet(vec![
+        vec![T("No. Pesanan"), T("Total Penghasilan"), T("Harga Produk")],
+        vec![T("SIM-0001"), A(5.0), A(5.0)],
+    ]);
+    assert_eq!(kode(&p), ["kolom_hilang", "kolom_hilang"]);
+    let pesan: String = p.peringatan.iter().map(|w| w.pesan.as_str()).collect();
+    assert!(pesan.contains("Waktu Pesanan Dibuat") && pesan.contains("Tanggal Dana Dilepaskan"));
+    assert!(p.pesanan[0].total_cocok);
+}
+
+#[test]
+fn penyesuaian_dilewati_menandai_pesanan() {
+    let judul_adj = [
+        "No.",
+        "Tanggal Penyesuaian",
+        "Tipe Penyesuaian",
+        "Alasan",
+        "Biaya Penyesuaian",
+        "No. Pesanan",
+    ];
+    for (tipe, jumlah) in [(K, A(-500.0)), (T("Ongkir"), T("1.234,50"))] {
+        let p = penghasilan(&buku(&[
+            (
+                "Income",
+                vec![judul(), pesanan(T("SIM-0001"), 9000.0, 10000.0, -1000.0)],
+            ),
+            (
+                "Adjustment",
+                vec![
+                    judul_adj.map(T).to_vec(),
+                    vec![A(1.0), T("2026-12-11"), tipe, K, jumlah, T("SIM-0001")],
+                ],
+            ),
+        ]));
+        assert!(p.penyesuaian.is_empty());
+        assert!(!p.pesanan[0].total_cocok, "{:?}", p.peringatan);
+    }
+}
+
+#[test]
+fn nomor_pengajuan_angka_terlalu_besar_diperingatkan() {
+    let mut b = pesanan(T("SIM-0001"), 9000.0, 10000.0, -1000.0);
+    b[1] = A(26122800012345678.0);
+    let p = satu_sheet(vec![judul(), b]);
+    assert_eq!(kode(&p), ["nomor_tidak_utuh"]);
+    assert_eq!(p.pesanan[0].no_pengajuan, "");
+    assert!(!p.pesanan[0].total_cocok);
+}
+
+#[test]
+fn kompensasi_dan_biaya_layanan() {
+    let mut j = judul();
+    j.extend([
+        T("Kompensasi"),
+        T("Biaya Layanan"),
+        T("Biaya Layanan Promo XTRA"),
+        T("Kode Pos"),
+    ]);
+    let mut b = pesanan(T("SIM-0001"), 8700.0, 10000.0, -1000.0);
+    b.extend([A(5000.0), A(-200.0), A(-100.0), T("16680")]);
+    let p = satu_sheet(vec![j, b]);
+    let baris = &p.pesanan[0];
+    assert_eq!(nilai(baris, "Kompensasi"), Some(5000));
+    assert_eq!(nilai(baris, "Biaya Layanan"), Some(-200));
+    assert_eq!(nilai(baris, "Biaya Layanan Promo XTRA"), Some(-100));
+    assert!(baris.total_cocok);
+    assert_eq!(kode(&p), ["kolom_tidak_dikenal"]);
 }

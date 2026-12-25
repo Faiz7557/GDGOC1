@@ -101,7 +101,9 @@ impl From<GalatLaporan> for Galat {
     fn from(e: GalatLaporan) -> Self {
         match e {
             GalatLaporan::BukanXlsx => Galat::BerkasBukanXlsx,
-            GalatLaporan::TerlaluBesar => Galat::BerkasTerlaluBesar,
+            GalatLaporan::TerlaluBesar | GalatLaporan::TerlaluBanyakKolom => {
+                Galat::BerkasTerlaluBesar
+            }
             GalatLaporan::KolomHilang(kolom) => Galat::KolomHilang(kolom),
         }
     }
