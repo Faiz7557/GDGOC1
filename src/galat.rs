@@ -24,6 +24,7 @@ pub enum Galat {
     KolomTerlaluBanyak,
     RuangPenuh(&'static str),
     RuangBerisiData,
+    LaporanTerpakai,
     TerlaluSering,
     Gangguan,
 }
@@ -91,6 +92,11 @@ impl IntoResponse for Galat {
                 S::CONFLICT,
                 "status_tidak_sah",
                 "Ruang ini berisi datamu. Hapus data dulu untuk memakai toko contoh.",
+            ),
+            LaporanTerpakai => (
+                S::CONFLICT,
+                "status_tidak_sah",
+                "Laporan ini jadi bukti kasus yang sudah ditagih, jadi tidak bisa dihapus.",
             ),
             TerlaluSering => (
                 S::TOO_MANY_REQUESTS,

@@ -756,12 +756,11 @@ async fn isi_ulang_contoh_dengan_kiriman(db: PgPool) {
     );
     let penuh = jumlah_baris(&db).await;
     sqlx::raw_sql(
-        "INSERT INTO kasus (ruang_id, pesanan_id, jenis, status, nominal, jalur)
-           SELECT p.ruang_id, p.id, 'selisih_ongkir', 'terkirim', 1000, 'klaim_ongkir'
-           FROM pesanan p JOIN ruang r ON r.id = p.ruang_id
-           WHERE p.nomor = 'SIM-1007' AND r.mode = 'contoh';
+        "UPDATE kasus k SET status = 'terkirim', nominal = 1000, jalur = 'klaim_ongkir', butuh = NULL
+           FROM pesanan p WHERE p.id = k.pesanan_id AND p.nomor = 'SIM-1007';
          INSERT INTO surat (ruang_id, kasus_id, versi, jenis, narasi, isi, nominal, sidik, ditulis_oleh)
-           SELECT ruang_id, id, 1, 'pertama', 'uji', 'uji', 1000, sha256('s'), 'templat' FROM kasus;
+           SELECT ruang_id, id, 1, 'pertama', 'uji', 'uji', 1000, sha256('s'), 'templat' FROM kasus
+           WHERE status = 'terkirim';
          INSERT INTO persetujuan (ruang_id, surat_id, sidik) SELECT ruang_id, id, sidik FROM surat;
          INSERT INTO kiriman (ruang_id, surat_id, persetujuan_id, cara, tanggal, batas_tanggapan)
            SELECT ruang_id, surat_id, id, 'sendiri', '2026-12-28', '2027-01-19' FROM persetujuan",
@@ -811,4 +810,70 @@ async fn karakter_kontrol_dibuang(db: PgPool) {
     )]);
     harus_masuk(&app, &cookie, "a.xlsx", &berkas).await;
     assert_eq!(teks(&db, "SELECT status FROM pesanan").await, "Batal");
+}
+
+#[sqlx::test]
+async fn hapus_laporan_tidak_membenarkan_selisih(db: PgPool) {
+    let app = aplikasi(keadaan(db.clone()));
+    let cookie = ruang_baru(&app).await;
+    // Sheet selisih saja: pesanannya tidak pernah punya komponen.
+    let hanya_selisih = |aktual: f64| {
+        let judul = [
+            "No. Pesanan",
+            "Estimasi Ongkos Kirim",
+            "Ongkos Kirim yang Dibayarkan",
+        ];
+        let income = vec![vec![T("No. Pesanan"), T("Total Penghasilan")]];
+        let isi = vec![T("SIM-2001"), A(1000.0), A(aktual)];
+        buku(&[
+            ("Income", income),
+            ("Shipping Fee Discrepancy", vec![judul.map(T).to_vec(), isi]),
+        ])
+    };
+    harus_masuk(&app, &cookie, "a.xlsx", &hanya_selisih(3000.0)).await;
+    harus_masuk(&app, &cookie, "b.xlsx", &hanya_selisih(4000.0)).await;
+    assert_eq!(angka(&db, COCOK).await, 0);
+    let tanpa = satu_pesanan(&[("Total Penghasilan", 5.0), ("Harga Produk", 5.0)]);
+    let lain = harus_masuk(&app, &cookie, "c.xlsx", &tanpa).await;
+    hapus_laporan(&app, &cookie, &lain).await;
+    assert_eq!(angka(&db, "SELECT count(*) FROM selisih_ongkir").await, 1);
+    assert_eq!(angka(&db, COCOK).await, 0);
+}
+
+fn pengajuan(nomor_pengajuan: &'static str) -> Vec<u8> {
+    let judul = [
+        "No. Pesanan",
+        "No. Pengajuan",
+        "Tanggal Dana Dilepaskan",
+        "Total Penghasilan",
+        "Ongkos Kirim Pengembalian Barang",
+    ];
+    let isi = vec![
+        T("SIM-1001"),
+        T(nomor_pengajuan),
+        T("2026-12-10"),
+        A(-100.0),
+        A(-100.0),
+    ];
+    buku(&[("Income", vec![judul.map(T).to_vec(), isi])])
+}
+
+#[sqlx::test]
+async fn pengajuan_hanya_di_satu_laporan_bertentangan(db: PgPool) {
+    let app = aplikasi(keadaan(db.clone()));
+    for (lama, baru) in [("", "PG-1"), ("PG-1", "")] {
+        let cookie = ruang_baru(&app).await;
+        harus_masuk(&app, &cookie, "a.xlsx", &pengajuan(lama)).await;
+        let sebelum = jumlah_baris(&db).await[2];
+        let badan = harus_masuk(&app, &cookie, "b.xlsx", &pengajuan(baru)).await;
+        peringatan(&badan, "angka_bertentangan");
+        assert_eq!(badan["komponen"], 0, "{badan}");
+        assert_eq!(jumlah_baris(&db).await[2], sebelum);
+    }
+    assert_eq!(angka(&db, COCOK).await, 0);
+    // Dua pengajuan yang berbeda memang dua potongan.
+    let cookie = ruang_baru(&app).await;
+    let satu = harus_masuk(&app, &cookie, "a.xlsx", &pengajuan("PG-1")).await;
+    let dua = harus_masuk(&app, &cookie, "b.xlsx", &pengajuan("PG-2")).await;
+    assert_eq!(dua["komponen"], satu["komponen"], "{dua}");
 }

@@ -6,7 +6,7 @@ use chrono::NaiveDate;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
 const MAKS_PESANAN: usize = 2000;
@@ -106,7 +106,10 @@ async fn bertentangan(
     .await?;
 
     let mut kelompok: HashMap<_, BTreeMap<String, i64>> = HashMap::new();
+    // (pesanan, tanggal) yang sudah ada, dengan atau tanpa No. Pengajuan.
+    let mut berpengajuan = HashSet::new();
     for (nomor, dilepas, pengajuan, nama, jumlah) in lama {
+        berpengajuan.insert((nomor.clone(), dilepas, !pengajuan.is_empty()));
         let isi = kelompok.entry((nomor, dilepas, pengajuan)).or_default();
         isi.insert(nama, jumlah);
     }
@@ -115,7 +118,12 @@ async fn bertentangan(
         let kunci = (b.nomor.clone(), b.dilepas, b.no_pengajuan.clone());
         let baru = b.komponen.iter().filter(|k| k.1.0 != 0);
         let baru: BTreeMap<String, i64> = baru.map(|k| (k.0.clone(), k.1.0)).collect();
-        if kelompok.get(&kunci).is_some_and(|lama| *lama != baru) {
+        // Bila hanya satu pihak punya No. Pengajuan, keduanya bisa potongan yang sama.
+        let beda = match kelompok.get(&kunci) {
+            Some(lama) => *lama != baru,
+            None => berpengajuan.contains(&(b.nomor.clone(), b.dilepas, b.no_pengajuan.is_empty())),
+        };
+        if beda {
             hasil.insert(b.nomor.clone());
             b.komponen.clear();
         }
@@ -403,6 +411,26 @@ pub async fn simpan(
 
 /// Mengembalikan nama laporan lain yang periodenya tumpang tindih atau tidak diketahui (R16).
 pub async fn hapus(tx: &mut PgConnection, ruang_id: Uuid, id: Uuid) -> Result<Vec<String>, Galat> {
+    // R22: bukti surat yang sudah disetujui atau dikirim tidak boleh ikut terhapus berantai.
+    let terpakai: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM bukti b
+           JOIN kasus k ON k.ruang_id = $1 AND k.id = b.kasus_id
+           LEFT JOIN komponen c ON c.ruang_id = $1 AND c.id = b.komponen_id
+           LEFT JOIN penyesuaian p ON p.ruang_id = $1 AND p.id = b.penyesuaian_id
+           LEFT JOIN selisih_ongkir s ON s.ruang_id = $1 AND s.id = b.selisih_id
+           WHERE b.ruang_id = $1 AND $2 IN (c.laporan_id, p.laporan_id, s.laporan_id)
+             AND (k.status IN ('disetujui','terkirim','tanpa_jawaban','dijanjikan',
+                    'ditolak_platform','kembali')
+                  OR k.butuh = 'bukti_platform'))",
+    )
+    .bind(ruang_id)
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if terpakai {
+        return Err(Galat::LaporanTerpakai);
+    }
     let (jenis, dari, sampai): (String, Option<NaiveDate>, Option<NaiveDate>) = sqlx::query_as(
         "DELETE FROM laporan WHERE ruang_id = $1 AND id = $2 RETURNING jenis, dari, sampai",
     )
@@ -420,9 +448,10 @@ pub async fn hapus(tx: &mut PgConnection, ruang_id: Uuid, id: Uuid) -> Result<Ve
          AND NOT EXISTS (SELECT 1 FROM selisih_ongkir WHERE ruang_id = $1 AND pesanan_id = p.id)
          AND NOT EXISTS (SELECT 1 FROM penyesuaian WHERE ruang_id = $1 AND nomor_pesanan = p.nomor)
          AND NOT EXISTS (SELECT 1 FROM kasus WHERE ruang_id = $1 AND pesanan_id = p.id)",
-        // Pesanan tanpa komponen tidak punya angka lagi yang bisa tidak cocok.
+        // Pesanan tanpa komponen dan tanpa selisih tidak punya angka lagi yang bisa tidak cocok.
         "UPDATE pesanan p SET total_cocok = true WHERE p.ruang_id = $1 AND NOT p.total_cocok
-         AND NOT EXISTS (SELECT 1 FROM komponen WHERE ruang_id = $1 AND pesanan_id = p.id)",
+         AND NOT EXISTS (SELECT 1 FROM komponen WHERE ruang_id = $1 AND pesanan_id = p.id)
+         AND NOT EXISTS (SELECT 1 FROM selisih_ongkir WHERE ruang_id = $1 AND pesanan_id = p.id)",
     ] {
         sqlx::query(bersihkan)
             .bind(ruang_id)

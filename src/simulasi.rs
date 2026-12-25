@@ -5,6 +5,8 @@ use chrono::NaiveDate;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+pub const HARI_INI: NaiveDate = NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
+
 // Berkasnya dibuat bin/contoh.
 const BERKAS: [(&str, &[u8]); 3] = [
     (
@@ -61,10 +63,14 @@ pub async fn isi_toko_contoh(tx: &mut PgConnection, ruang_id: Uuid) -> Result<()
         "DELETE FROM berkas WHERE ruang_id = $1",
         "DELETE FROM laporan WHERE ruang_id = $1",
         "DELETE FROM pesanan WHERE ruang_id = $1",
-        "UPDATE ruang SET mode = 'contoh', hari_simulasi = '2026-12-28' WHERE id = $1",
     ] {
         sqlx::query(hapus).bind(ruang_id).execute(&mut *tx).await?;
     }
+    sqlx::query("UPDATE ruang SET mode = 'contoh', hari_simulasi = $2 WHERE id = $1")
+        .bind(ruang_id)
+        .bind(HARI_INI)
+        .execute(&mut *tx)
+        .await?;
     for (nama, isi) in BERKAS {
         // Berkas bawaan sangat kecil, jadi diurai di dalam transaksi tidak masalah.
         let berkas = db::laporan::baca(isi).await?;

@@ -1,4 +1,4 @@
-use crate::{Keadaan, db, galat::Galat, kalender::hari_ini_wib};
+use crate::{Keadaan, db, galat::Galat, kalender::hari_ini_wib, kasus};
 use axum::{
     Json,
     extract::{FromRequestParts, State},
@@ -6,7 +6,7 @@ use axum::{
     response::{AppendHeaders, IntoResponse, Response},
 };
 use chrono::{NaiveDate, Utc};
-use serde_json::json;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
@@ -156,18 +156,24 @@ fn alamat<'a>(k: &Keadaan, header: &'a HeaderMap) -> &'a str {
         .unwrap_or("bersama")
 }
 
-fn ringkasan(b: &db::ruang::Baris) -> Json<serde_json::Value> {
+/// Membaca dan menyinkronkan lebih dulu, supaya angkanya mengikuti data dan hari ini (R4).
+async fn ringkasan(k: &Keadaan, b: &db::ruang::Baris) -> Result<Json<Value>, Galat> {
     let ruang = Ruang::from(b);
-    Json(json!({
-        "mode": ruang.mode.nama(),
-        "hari_ini": ruang.hari_ini.to_string(),
-        "kedaluwarsa": b.kedaluwarsa.to_rfc3339(),
-    }))
+    let mut tx = k.db.begin().await?;
+    db::laporan::kunci(&mut tx, ruang.id).await?;
+    kasus::segarkan(&mut tx, &k.otak, &ruang).await?;
+    let mut hasil = db::kasus::ringkasan(&mut tx, ruang.id).await?;
+    tx.commit().await?;
+    hasil["mode"] = json!(ruang.mode.nama());
+    hasil["mode_ai"] = json!(k.otak.aktif());
+    hasil["hari_ini"] = json!(ruang.hari_ini.to_string());
+    hasil["kedaluwarsa"] = json!(b.kedaluwarsa.to_rfc3339());
+    Ok(Json(hasil))
 }
 
 pub async fn lihat(State(k): State<Keadaan>, header: HeaderMap) -> Result<Response, Galat> {
     match cari(&k, &header).await? {
-        Cari::Ada(b) => Ok(ringkasan(&b).into_response()),
+        Cari::Ada(b) => Ok(ringkasan(&k, &b).await?.into_response()),
         Cari::Dihapus => Ok(dihapus()),
         Cari::TanpaCookie => {
             let alamat = alamat(&k, &header);
@@ -178,7 +184,7 @@ pub async fn lihat(State(k): State<Keadaan>, header: HeaderMap) -> Result<Respon
             let b = db::ruang::buat(&k.db, &Sha256::digest(&token))
                 .await
                 .inspect_err(|_| k.batas_ruang.batal(alamat))?;
-            Ok((cookie(&token, UMUR_COOKIE), ringkasan(&b)).into_response())
+            Ok((cookie(&token, UMUR_COOKIE), ringkasan(&k, &b).await?).into_response())
         }
     }
 }
@@ -188,10 +194,7 @@ pub async fn hapus(State(k): State<Keadaan>, ruang: Ruang) -> Result<Response, G
     Ok((cookie("", 0), Json(json!({ "dihapus": true }))).into_response())
 }
 
-pub async fn bersih(
-    State(k): State<Keadaan>,
-    header: HeaderMap,
-) -> Result<Json<serde_json::Value>, Galat> {
+pub async fn bersih(State(k): State<Keadaan>, header: HeaderMap) -> Result<Json<Value>, Galat> {
     let kiriman = header
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())

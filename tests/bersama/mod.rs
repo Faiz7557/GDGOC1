@@ -15,6 +15,7 @@ pub fn keadaan(db: PgPool) -> Keadaan {
         cron_secret: RAHASIA.into(),
         di_vercel: true,
         batas_ruang: Default::default(),
+        otak: Default::default(),
     }
 }
 

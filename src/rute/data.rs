@@ -1,4 +1,10 @@
-use crate::{Keadaan, db, galat::Galat, rute::ruang::Ruang, simulasi};
+use crate::{
+    Keadaan, db,
+    galat::Galat,
+    kasus,
+    rute::ruang::{Mode, Ruang},
+    simulasi,
+};
 use axum::{
     Json,
     extract::{Multipart, Path, State, multipart::MultipartError, multipart::MultipartRejection},
@@ -10,7 +16,7 @@ use uuid::Uuid;
 /// 4 MB untuk berkasnya, ditambah ruang untuk pembungkus multipart.
 pub const MAKS_BADAN: usize = 4 * 1024 * 1024 + 64 * 1024;
 
-fn galat_unggah(e: MultipartError) -> Galat {
+pub(super) fn galat_unggah(e: MultipartError) -> Galat {
     if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
         Galat::BerkasTerlaluBesar
     } else {
@@ -66,7 +72,7 @@ pub async fn hapus(
     let peringatan: Vec<Value> = (!tumpang.is_empty())
         .then(|| {
             let pesan = format!(
-                "Periodenya tumpang tindih dengan {}. Baris yang sama ikut terhapus; \
+                "Periodenya mungkin tumpang tindih dengan {}. Baris yang sama ikut terhapus; \
                  hapus lalu unggah ulang laporan itu.",
                 tumpang.join(", ")
             );
@@ -89,6 +95,16 @@ pub async fn contoh(State(k): State<Keadaan>, ruang: Ruang) -> Result<Json<Value
         return Err(Galat::RuangBerisiData);
     }
     simulasi::isi_toko_contoh(&mut tx, ruang.id).await?;
+    // Tanggal simulasi baru saja dipasang, jadi ruang dari ekstraktor sudah basi.
+    let ruang = Ruang {
+        mode: Mode::Contoh,
+        hari_ini: simulasi::HARI_INI,
+        ..ruang
+    };
+    // Mode AI: kasus lama baru saja dihapus, jadi ini tidak melakukan apa-apa (R4).
+    kasus::segarkan(&mut tx, &k.otak, &ruang).await?;
     tx.commit().await?;
-    Ok(Json(json!({ "mode": "contoh", "hari_ini": "2026-12-28" })))
+    Ok(Json(
+        json!({ "mode": "contoh", "hari_ini": ruang.hari_ini.to_string() }),
+    ))
 }

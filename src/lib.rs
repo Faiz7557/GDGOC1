@@ -1,8 +1,10 @@
+pub mod agen;
 pub mod aturan;
 pub mod dasar;
 pub mod db;
 pub mod galat;
 pub mod kalender;
+pub mod kasus;
 pub mod laporan;
 pub mod rute;
 pub mod simulasi;
@@ -18,7 +20,7 @@ use axum::{
 };
 use galat::Galat;
 use rute::{
-    data,
+    data, kasus as rute_kasus,
     ruang::{self, BatasRuang},
 };
 use serde_json::{Value, json};
@@ -31,6 +33,7 @@ pub struct Keadaan {
     pub cron_secret: String,
     pub di_vercel: bool,
     pub batas_ruang: BatasRuang,
+    pub otak: agen::Otak,
 }
 
 pub fn aplikasi(k: Keadaan) -> Router {
@@ -44,6 +47,16 @@ pub fn aplikasi(k: Keadaan) -> Router {
         )
         .route("/api/laporan/{id}", delete(data::hapus))
         .route("/api/data", get(data::lihat))
+        .route("/api/kasus/{id}", get(rute_kasus::lihat))
+        .route("/api/kasus/{id}/jawab", post(rute_kasus::jawab))
+        .route(
+            "/api/kasus/{id}/foto",
+            post(rute_kasus::foto).layer(DefaultBodyLimit::max(rute_kasus::MAKS_BADAN_FOTO)),
+        )
+        .route("/api/kasus/{id}/tutup", post(rute_kasus::tutup))
+        .route("/api/kasus/{id}/buka", post(rute_kasus::buka))
+        .route("/api/kasus/{id}/ajukan-lagi", post(rute_kasus::ajukan_lagi))
+        .route("/api/berkas/{id}", get(rute_kasus::berkas))
         .route("/api/tugas/bersih", get(ruang::bersih))
         .fallback(async || Galat::TidakAda)
         .method_not_allowed_fallback(async || Galat::MetodeSalah)
@@ -69,7 +82,20 @@ pub async fn keadaan_dari_env() -> Result<Keadaan, Galat> {
         cron_secret: std::env::var("CRON_SECRET").unwrap_or_default(),
         di_vercel: std::env::var_os("VERCEL").is_some(),
         batas_ruang: BatasRuang::default(),
+        otak: otak_dari_env(),
     })
+}
+
+fn otak_dari_env() -> agen::Otak {
+    let mati = std::env::var("AI_AKTIF").is_ok_and(|v| v == "0")
+        || std::env::var("OPENAI_API_KEY")
+            .unwrap_or_default()
+            .is_empty();
+    if mati {
+        agen::Otak::Mati
+    } else {
+        agen::Otak::Luna
+    }
 }
 
 async fn sehat(State(k): State<Keadaan>) -> Result<Json<Value>, Galat> {
