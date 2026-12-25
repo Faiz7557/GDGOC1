@@ -1,4 +1,5 @@
 {
+  "framework": null,
   "buildCommand": "mkdir -p web/dist && cp web/index.html web/dist/",
   "outputDirectory": "web/dist",
   "regions": ["sin1"],
@@ -10,7 +11,7 @@
   "crons": [{ "path": "/api/tugas/bersih", "schedule": "0 20 * * *" }],
   "headers": [
     {
-      "source": "/(.*)",
+      "source": "/((?!api/).*)",
       "headers": [
         { "key": "Content-Security-Policy", "value": "default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'" },
         { "key": "X-Content-Type-Options", "value": "nosniff" },

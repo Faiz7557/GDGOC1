@@ -1,21 +1,41 @@
+pub mod db;
 pub mod galat;
 pub mod kalender;
+pub mod rute;
 pub mod uang;
 
-use axum::{Json, Router, extract::State, routing::get};
+use axum::{
+    Json, Router,
+    extract::{Request, State},
+    http::{HeaderValue, Method, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::get,
+};
 use galat::Galat;
+use rute::ruang::{self, BatasRuang};
 use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
+use std::time::Duration;
 
 #[derive(Clone)]
 pub struct Keadaan {
     pub db: sqlx::PgPool,
+    pub cron_secret: String,
+    pub di_vercel: bool,
+    pub batas_ruang: BatasRuang,
 }
 
 pub fn aplikasi(k: Keadaan) -> Router {
     Router::new()
         .route("/api/sehat", get(sehat))
+        .route("/api/ruang", get(ruang::lihat).delete(ruang::hapus))
+        .route("/api/tugas/bersih", get(ruang::bersih))
         .fallback(async || Galat::TidakAda)
+        .method_not_allowed_fallback(async || Galat::MetodeSalah)
+        .layer(middleware::from_fn(periksa_asal))
+        // Paling luar, supaya balasan galat juga membawa header ini.
+        .layer(middleware::from_fn(header_keamanan))
         .with_state(k)
 }
 
@@ -26,11 +46,51 @@ pub async fn keadaan_dari_env() -> Result<Keadaan, Galat> {
     })?;
     // Cache prepared statement sqlx sengaja dibiarkan aktif: PgBouncer mode transaksi (Neon)
     // melacak statement bernama, sedangkan statement tanpa nama bisa hilang di antara dua Sync.
-    let db = PgPoolOptions::new().max_connections(3).connect_lazy(&url)?;
-    Ok(Keadaan { db })
+    let db = PgPoolOptions::new()
+        .max_connections(3)
+        .acquire_timeout(Duration::from_secs(8))
+        .connect_lazy(&url)?;
+    Ok(Keadaan {
+        db,
+        cron_secret: std::env::var("CRON_SECRET").unwrap_or_default(),
+        di_vercel: std::env::var_os("VERCEL").is_some(),
+        batas_ruang: BatasRuang::default(),
+    })
 }
 
 async fn sehat(State(k): State<Keadaan>) -> Result<Json<Value>, Galat> {
     sqlx::query("SELECT 1").execute(&k.db).await?;
     Ok(Json(json!({ "database": true })))
+}
+
+async fn periksa_asal(permintaan: Request, lanjut: Next) -> Response {
+    if !matches!(*permintaan.method(), Method::GET | Method::HEAD) {
+        let header = permintaan.headers();
+        let asal = header
+            .get(header::ORIGIN)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split_once("://"))
+            .map(|(_, host)| host.as_bytes());
+        if asal.is_none() || asal != header.get(header::HOST).map(HeaderValue::as_bytes) {
+            return Galat::OriginAsing.into_response();
+        }
+    }
+    lanjut.run(permintaan).await
+}
+
+async fn header_keamanan(permintaan: Request, lanjut: Next) -> Response {
+    let mut balasan = lanjut.run(permintaan).await;
+    for (nama, nilai) in [
+        (
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'",
+        ),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::REFERRER_POLICY, "no-referrer"),
+    ] {
+        balasan
+            .headers_mut()
+            .insert(nama, HeaderValue::from_static(nilai));
+    }
+    balasan
 }

@@ -11,6 +11,8 @@ pub enum Galat {
     AngkaSalah,
     MasukanSalah,
     TidakAda,
+    MetodeSalah,
+    OriginAsing,
     SuratBerubah,
     SudahTerkirim,
     AgenSedangJalan,
@@ -44,6 +46,8 @@ impl IntoResponse for Galat {
             ),
             MasukanSalah => (S::BAD_REQUEST, "masukan_salah", "Isian belum benar."),
             TidakAda => (S::NOT_FOUND, "tidak_ada", "Data tidak ditemukan."),
+            MetodeSalah => (S::METHOD_NOT_ALLOWED, "tidak_ada", "Data tidak ditemukan."),
+            OriginAsing => (S::FORBIDDEN, "tidak_ada", "Data tidak ditemukan."),
             SuratBerubah => (
                 S::CONFLICT,
                 "surat_berubah",
