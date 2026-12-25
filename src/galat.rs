@@ -12,7 +12,7 @@ pub enum Galat {
     MasukanSalah,
     TidakAda,
     MetodeSalah,
-    OriginAsing,
+    AsalDitolak,
     SuratBerubah,
     SudahTerkirim,
     AgenSedangJalan,
@@ -47,7 +47,11 @@ impl IntoResponse for Galat {
             MasukanSalah => (S::BAD_REQUEST, "masukan_salah", "Isian belum benar."),
             TidakAda => (S::NOT_FOUND, "tidak_ada", "Data tidak ditemukan."),
             MetodeSalah => (S::METHOD_NOT_ALLOWED, "tidak_ada", "Data tidak ditemukan."),
-            OriginAsing => (S::FORBIDDEN, "tidak_ada", "Data tidak ditemukan."),
+            AsalDitolak => (
+                S::FORBIDDEN,
+                "asal_ditolak",
+                "Permintaan ini ditolak. Muat ulang halaman, lalu coba lagi.",
+            ),
             SuratBerubah => (
                 S::CONFLICT,
                 "surat_berubah",
@@ -69,7 +73,7 @@ impl IntoResponse for Galat {
                 "laporan_ganda",
                 "Laporan ini sudah pernah diunggah.",
             ),
-            RuangDihapus => (S::GONE, "ruang_dihapus", "Data ini sudah dihapus."),
+            RuangDihapus => (S::GONE, "ruang_dihapus", "Data ini sudah dihapus otomatis."),
             BerkasTerlaluBesar => (
                 S::PAYLOAD_TOO_LARGE,
                 "berkas_terlalu_besar",

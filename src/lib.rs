@@ -73,7 +73,7 @@ async fn periksa_asal(permintaan: Request, lanjut: Next) -> Response {
             .and_then(|v| v.split_once("://"))
             .map(|(_, host)| host.as_bytes());
         if asal.is_none() || asal != header.get(header::HOST).map(HeaderValue::as_bytes) {
-            return Galat::OriginAsing.into_response();
+            return Galat::AsalDitolak.into_response();
         }
     }
     lanjut.run(permintaan).await

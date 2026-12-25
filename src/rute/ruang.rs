@@ -58,8 +58,8 @@ impl From<&db::ruang::Baris> for Ruang {
 
 enum Cari {
     TanpaCookie,
-    TakDikenal,
-    Kedaluwarsa,
+    // Tidak dikenal (sudah disapu) atau lewat umur: bagi penjual sama saja.
+    Dihapus,
     Ada(db::ruang::Baris),
 }
 
@@ -75,9 +75,8 @@ async fn cari(k: &Keadaan, header: &HeaderMap) -> Result<Cari, Galat> {
     };
     Ok(
         match db::ruang::cari(&k.db, &Sha256::digest(token)).await? {
-            None => Cari::TakDikenal,
-            Some(b) if !b.hidup => Cari::Kedaluwarsa,
-            Some(b) => Cari::Ada(b),
+            Some(b) if b.hidup => Cari::Ada(b),
+            _ => Cari::Dihapus,
         },
     )
 }
@@ -102,8 +101,8 @@ impl FromRequestParts<Keadaan> for Ruang {
             .map_err(Galat::into_response)?
         {
             Cari::Ada(b) => Ok(Ruang::from(&b)),
-            Cari::Kedaluwarsa => Err(dihapus()),
-            Cari::TanpaCookie | Cari::TakDikenal => Err(Galat::TidakAda.into_response()),
+            Cari::Dihapus => Err(dihapus()),
+            Cari::TanpaCookie => Err(Galat::TidakAda.into_response()),
         }
     }
 }
@@ -137,6 +136,15 @@ impl BatasRuang {
         waktu.push(kini);
         Ok(())
     }
+
+    // Jatah dipesan sebelum ruang dibuat (supaya permintaan serentak tidak lolos), jadi
+    // dikembalikan bila pembuatannya gagal.
+    fn batal(&self, alamat: &str) {
+        let mut peta = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(waktu) = peta.get_mut(alamat) {
+            waktu.pop();
+        }
+    }
 }
 
 // Hanya di Vercel header ini ditulis platform; di tempat lain klien bisa mengarangnya.
@@ -160,13 +168,16 @@ fn ringkasan(b: &db::ruang::Baris) -> Json<serde_json::Value> {
 pub async fn lihat(State(k): State<Keadaan>, header: HeaderMap) -> Result<Response, Galat> {
     match cari(&k, &header).await? {
         Cari::Ada(b) => Ok(ringkasan(&b).into_response()),
-        Cari::TakDikenal | Cari::Kedaluwarsa => Ok(dihapus()),
+        Cari::Dihapus => Ok(dihapus()),
         Cari::TanpaCookie => {
-            k.batas_ruang.catat(alamat(&k, &header))?;
+            let alamat = alamat(&k, &header);
+            k.batas_ruang.catat(alamat)?;
             let mut acak = [0u8; 32];
             getrandom::fill(&mut acak).map_err(|_| Galat::Gangguan)?;
             let token: String = acak.iter().map(|b| format!("{b:02x}")).collect();
-            let b = db::ruang::buat(&k.db, &Sha256::digest(&token)).await?;
+            let b = db::ruang::buat(&k.db, &Sha256::digest(&token))
+                .await
+                .inspect_err(|_| k.batas_ruang.batal(alamat))?;
             Ok((cookie(&token, UMUR_COOKIE), ringkasan(&b)).into_response())
         }
     }

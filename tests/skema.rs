@@ -48,6 +48,13 @@ async fn isi(db: &PgPool) {
     raw_sql(ISI).execute(db).await.unwrap();
 }
 
+async fn kunci_asing_ditolak(db: &PgPool, sql: String, kunci: &str) {
+    let galat = raw_sql(AssertSqlSafe(sql)).execute(db).await.unwrap_err();
+    let galat = galat.as_database_error().expect("galat database");
+    assert_eq!(galat.code().as_deref(), Some(KUNCI_ASING));
+    assert_eq!(galat.constraint(), Some(kunci));
+}
+
 async fn kode_galat(db: &PgPool, sql: String) -> String {
     let galat = raw_sql(AssertSqlSafe(sql)).execute(db).await.unwrap_err();
     let galat = galat.as_database_error().expect("galat database");
@@ -60,12 +67,27 @@ const UNIK: &str = "23505";
 #[sqlx::test]
 async fn komponen_lintas_ruang_ditolak(db: PgPool) {
     isi(&db).await;
-    let sql = format!(
-        "INSERT INTO komponen (ruang_id, laporan_id, pesanan_id, nama, jumlah, sheet, baris)
-         VALUES ('{B}', '10000000-0000-0000-0000-000000000000',
-                 '20000000-0000-0000-0000-000000000000', 'Lain', 1, 'Income', 3)"
-    );
-    assert_eq!(kode_galat(&db, sql).await, KUNCI_ASING);
+    // Ruang B punya laporan dan pesanan sendiri, supaya tiap kunci asing diuji sendirian.
+    raw_sql(AssertSqlSafe(format!(
+        "INSERT INTO laporan (id, ruang_id, jenis, nama, sidik) VALUES
+           ('10000000-0000-0000-0000-00000000000b', '{B}', 'penghasilan', 'uji.xlsx', sha256('x'));
+         INSERT INTO pesanan (id, ruang_id, nomor) VALUES
+           ('20000000-0000-0000-0000-00000000000b', '{B}', 'UJI-2')"
+    )))
+    .execute(&db)
+    .await
+    .unwrap();
+    for (laporan, pesanan, kunci) in [
+        ("0", "b", "komponen_ruang_id_laporan_id_fkey"),
+        ("b", "0", "komponen_ruang_id_pesanan_id_fkey"),
+    ] {
+        let sql = format!(
+            "INSERT INTO komponen (ruang_id, laporan_id, pesanan_id, nama, jumlah, sheet, baris)
+             VALUES ('{B}', '10000000-0000-0000-0000-00000000000{laporan}',
+                     '20000000-0000-0000-0000-00000000000{pesanan}', 'Lain', 1, 'Income', 3)"
+        );
+        kunci_asing_ditolak(&db, sql, kunci).await;
+    }
 }
 
 #[sqlx::test]
@@ -92,16 +114,29 @@ async fn izin_untuk_sidik_lain_ditolak(db: PgPool) {
 #[sqlx::test]
 async fn kirim_tanpa_izin_ditolak(db: PgPool) {
     isi(&db).await;
-    raw_sql("DELETE FROM kiriman; DELETE FROM persetujuan")
-        .execute(&db)
-        .await
-        .unwrap();
-    let sql = format!(
-        "INSERT INTO kiriman (ruang_id, surat_id, persetujuan_id, cara, tanggal, batas_tanggapan)
-         VALUES ('{A}', '50000000-0000-0000-0000-000000000000', gen_random_uuid(),
-                 'sendiri', '2026-12-28', '2027-01-19')"
-    );
-    assert_eq!(kode_galat(&db, sql).await, KUNCI_ASING);
+    raw_sql(AssertSqlSafe(format!(
+        "DELETE FROM kiriman;
+         INSERT INTO surat (id, ruang_id, kasus_id, versi, jenis, narasi, isi, nominal, sidik, ditulis_oleh)
+         VALUES ('50000000-0000-0000-0000-000000000002', '{A}', '40000000-0000-0000-0000-000000000000',
+                 2, 'pertama', 'uji', 'uji', 1000, sha256('s2'), 'templat')"
+    )))
+    .execute(&db)
+    .await
+    .unwrap();
+    // Izin yang tidak ada, lalu izin sah yang diberikan untuk surat lain.
+    for (surat, izin) in [
+        ("50000000-0000-0000-0000-000000000000", "gen_random_uuid()"),
+        (
+            "50000000-0000-0000-0000-000000000002",
+            "'60000000-0000-0000-0000-000000000000'",
+        ),
+    ] {
+        let sql = format!(
+            "INSERT INTO kiriman (ruang_id, surat_id, persetujuan_id, cara, tanggal, batas_tanggapan)
+             VALUES ('{A}', '{surat}', {izin}, 'sendiri', '2026-12-28', '2027-01-19')"
+        );
+        kunci_asing_ditolak(&db, sql, "kiriman_ruang_id_persetujuan_id_surat_id_fkey").await;
+    }
 }
 
 #[sqlx::test]

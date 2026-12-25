@@ -4,7 +4,7 @@ use axum::{Router, http::HeaderMap};
 use bersama::{RAHASIA, keadaan, minta_lengkap};
 use penagih_hak::{Keadaan, aplikasi};
 use serde_json::Value;
-use sqlx::PgPool;
+use sqlx::{AssertSqlSafe, PgPool};
 
 const HOST: (&str, &str) = ("host", "app.test");
 const ASAL: (&str, &str) = ("origin", "https://app.test");
@@ -99,8 +99,13 @@ async fn origin_asing_ditolak(db: PgPool) {
         vec![cookie, HOST],
         vec![cookie, ASAL],
     ] {
-        let (kode, balasan, _) = hapus(&header).await;
+        let (kode, balasan, badan) = hapus(&header).await;
         assert_eq!(kode, 403, "{header:?}");
+        assert_eq!(badan["kode"], "asal_ditolak");
+        assert_eq!(
+            badan["pesan"],
+            "Permintaan ini ditolak. Muat ulang halaman, lalu coba lagi."
+        );
         assert_eq!(balasan["x-content-type-options"], "nosniff");
     }
     let (kode, _, _) = minta_lengkap(
@@ -130,10 +135,11 @@ async fn hapus_hanya_ruang_sendiri(db: PgPool) {
         let header = [("cookie", cookie), HOST, ASAL];
         minta_lengkap(app.clone(), "DELETE", "/api/ruang", &header, "").await
     };
-    for cookie in ["", palsu.as_str()] {
-        let (kode, _, badan) = hapus(cookie).await;
-        assert_eq!((kode, badan["kode"].as_str()), (404, Some("tidak_ada")));
-    }
+    let (kode, _, badan) = hapus("").await;
+    assert_eq!((kode, badan["kode"].as_str()), (404, Some("tidak_ada")));
+    let (kode, header, badan) = hapus(&palsu).await;
+    assert_eq!((kode, badan["kode"].as_str()), (410, Some("ruang_dihapus")));
+    assert!(set_cookie(&header).contains("Max-Age=0"));
     assert_eq!(hapus(&punya_saya).await.0, 200);
     assert_eq!(jumlah_ruang(&db).await, 1);
     assert_eq!(get_ruang(&app, &punya_lain).await.0, 200);
@@ -149,6 +155,7 @@ async fn ruang_kedaluwarsa(db: PgPool) {
         let (kode, header, badan) =
             minta_lengkap(app.clone(), metode, "/api/ruang", &header, "").await;
         assert_eq!((kode, badan["kode"].as_str()), (410, Some("ruang_dihapus")));
+        assert_eq!(badan["pesan"], "Data ini sudah dihapus otomatis.");
         assert!(set_cookie(&header).starts_with("ruang=;"));
         assert!(set_cookie(&header).contains("Max-Age=0"));
     }
@@ -156,9 +163,13 @@ async fn ruang_kedaluwarsa(db: PgPool) {
     // Ruang baru orang lain menyapu yang kedaluwarsa; cookie lama tetap dijawab 410.
     ruang_baru(&app).await;
     assert_eq!(jumlah_ruang(&db).await, 1);
-    let (kode, header, _) = get_ruang(&app, &cookie).await;
-    assert_eq!(kode, 410);
-    assert!(set_cookie(&header).contains("Max-Age=0"));
+    let header = [("cookie", cookie.as_str()), HOST, ASAL];
+    for metode in ["GET", "DELETE"] {
+        let (kode, header, badan) =
+            minta_lengkap(app.clone(), metode, "/api/ruang", &header, "").await;
+        assert_eq!((kode, badan["kode"].as_str()), (410, Some("ruang_dihapus")));
+        assert!(set_cookie(&header).contains("Max-Age=0"));
+    }
 }
 
 #[sqlx::test]
@@ -218,4 +229,19 @@ async fn header_ip_diabaikan_di_luar_vercel(db: PgPool) {
         let (kode, _, _) = minta_lengkap(app.clone(), "GET", "/api/ruang", &header, "").await;
         assert_eq!(kode, if n < 30 { 200 } else { 429 });
     }
+}
+
+#[sqlx::test]
+async fn ruang_gagal_dibuat_tidak_memakan_jatah(db: PgPool) {
+    let app = aplikasi(keadaan(db.clone()));
+    let ganti_nama = async |dari: &str, ke: &str| {
+        let sql = format!("ALTER TABLE {dari} RENAME TO {ke}");
+        sqlx::query(AssertSqlSafe(sql)).execute(&db).await.unwrap();
+    };
+    ganti_nama("ruang", "ruang_hilang").await;
+    for _ in 0..30 {
+        assert_eq!(get_ruang(&app, "").await.0, 500);
+    }
+    ganti_nama("ruang_hilang", "ruang").await;
+    assert_eq!(get_ruang(&app, "").await.0, 200);
 }
