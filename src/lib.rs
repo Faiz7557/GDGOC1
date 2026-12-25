@@ -1,4 +1,6 @@
 pub mod galat;
+pub mod kalender;
+pub mod uang;
 
 use axum::{Json, Router, extract::State, routing::get};
 use galat::Galat;
