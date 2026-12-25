@@ -130,7 +130,7 @@ impl std::fmt::Display for GalatLaporan {
         match self {
             Self::BukanXlsx => f.write_str("Berkas ini bukan .xlsx."),
             Self::TerlaluBesar => f.write_str("Berkas terlalu besar."),
-            Self::TerlaluBanyakKolom => f.write_str("Baris judul memuat lebih dari 200 kolom."),
+            Self::TerlaluBanyakKolom => f.write_str("Kolomnya terlalu banyak. Unggah laporan asli dari Seller Centre tanpa kolom tambahan."),
             Self::KolomHilang(kolom) => write!(f, "Kolom wajib tidak ditemukan: {kolom}"),
         }
     }
@@ -274,7 +274,12 @@ fn mirip_uang(sel: &Sel) -> bool {
         // Di atas batas nominal hampir pasti nomor telepon atau resi.
         Sel::Angka(a) => *a != 0.0 && (a.fract() != 0.0 || Rupiah::dari_sel(*a).is_ok()),
         Sel::Teks(t) => {
-            let angka = t.trim_start_matches(['-', '(', ' ']).trim_end_matches(')');
+            let buang = ['-', '(', ' '];
+            let angka = t.trim_start_matches(buang).trim_end_matches(')');
+            let angka = match angka.get(..2) {
+                Some(rp) if rp.eq_ignore_ascii_case("rp") => angka[2..].trim_start_matches(buang),
+                _ => angka,
+            };
             let desimal = angka.contains(',')
                 && angka.starts_with(|c: char| c.is_ascii_digit())
                 && angka
@@ -582,6 +587,8 @@ impl Pengumpul {
             self.kelompok[i].dilepas = Some(d);
             self.letak.insert((nomor.clone(), dilepas), i);
         }
+        // Satu sheet tanpa kolom jenis cukup untuk tidak lagi percaya semua barisnya baris pesanan.
+        self.kelompok[i].berjenis &= berjenis;
         self.terakhir.insert(nomor, i);
         self.kelompok[i].isi.push(baris);
         Ok(())
@@ -795,13 +802,14 @@ fn urai_penghasilan(
     }
 
     let mut pesanan = Vec::new();
+    let mut diringkas = 0;
+    let mut contoh = None;
     for k in kumpulan.kelompok {
         let ganda = !k.berjenis && k.isi.len() > 1;
         let ringkas = ganda && pertama_ringkasan(&k.isi);
         if ringkas {
-            let pesan = "Baris rincian produk tidak dijumlahkan lagi.".to_string();
-            let baris = Some(k.isi[1].baris);
-            catatan.tambah("baris_rincian_dilewati", pesan, &k.sheet, baris);
+            diringkas += 1;
+            contoh.get_or_insert_with(|| (k.sheet.clone(), k.isi[1].baris));
         } else if ganda {
             let pesan = format!(
                 "Beberapa baris pesanan {} dijumlahkan; periksa totalnya.",
@@ -853,6 +861,13 @@ fn urai_penghasilan(
                 baris: isi[0].baris,
             });
         }
+    }
+
+    // Satu saja: peringatan per pesanan akan mendesak keluar peringatan yang perlu ditindak.
+    if let Some((sheet, baris)) = contoh {
+        let pesan =
+            format!("Baris rincian produk tidak dijumlahkan lagi pada {diringkas} pesanan.");
+        catatan.tambah("baris_rincian_dilewati", pesan, &sheet, Some(baris));
     }
 
     Ok(Penghasilan {

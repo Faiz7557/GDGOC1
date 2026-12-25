@@ -21,6 +21,7 @@ pub enum Galat {
     LaporanGanda,
     RuangDihapus,
     BerkasTerlaluBesar,
+    KolomTerlaluBanyak,
     RuangPenuh(&'static str),
     RuangBerisiData,
     TerlaluSering,
@@ -80,6 +81,11 @@ impl IntoResponse for Galat {
                 "berkas_terlalu_besar",
                 "Berkas terlalu besar. Unduh per minggu, lalu unggah satu per satu.",
             ),
+            KolomTerlaluBanyak => (
+                S::PAYLOAD_TOO_LARGE,
+                "berkas_terlalu_besar",
+                "Kolomnya terlalu banyak. Unggah laporan asli dari Seller Centre tanpa kolom tambahan.",
+            ),
             RuangPenuh(pesan) => (S::PAYLOAD_TOO_LARGE, "berkas_terlalu_besar", pesan),
             RuangBerisiData => (
                 S::CONFLICT,
@@ -109,9 +115,8 @@ impl From<GalatLaporan> for Galat {
     fn from(e: GalatLaporan) -> Self {
         match e {
             GalatLaporan::BukanXlsx => Galat::BerkasBukanXlsx,
-            GalatLaporan::TerlaluBesar | GalatLaporan::TerlaluBanyakKolom => {
-                Galat::BerkasTerlaluBesar
-            }
+            GalatLaporan::TerlaluBesar => Galat::BerkasTerlaluBesar,
+            GalatLaporan::TerlaluBanyakKolom => Galat::KolomTerlaluBanyak,
             GalatLaporan::KolomHilang(kolom) => Galat::KolomHilang(kolom),
         }
     }

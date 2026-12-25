@@ -2,6 +2,7 @@
 mod xlsx;
 
 use chrono::NaiveDate;
+use penagih_hak::galat::Galat;
 use penagih_hak::laporan::{BarisPenghasilan, GalatLaporan, Laporan, Penghasilan, urai};
 use penagih_hak::uang::Rupiah;
 use xlsx::*;
@@ -545,7 +546,7 @@ fn sel_kosong_ikut_dihitung() {
 
 #[test]
 fn kolom_asing_angka_rusak_tetap_diperingatkan() {
-    for sel in [A(-500.5), T("1.234,50"), T("-500,5")] {
+    for sel in [A(-500.5), T("1.234,50"), T("-500,5"), T("Rp 1.234,50")] {
         let mut j = judul();
         j.extend([T("Biaya Ajaib"), T("Tanggal Lain")]);
         let mut b = pesanan(T("SIM-0001"), 9000.0, 10000.0, -1000.0);
@@ -625,4 +626,65 @@ fn kompensasi_dan_biaya_layanan() {
     assert_eq!(nilai(baris, "Biaya Layanan Promo XTRA"), Some(-100));
     assert!(baris.total_cocok);
     assert_eq!(kode(&p), ["kolom_tidak_dikenal"]);
+}
+
+#[test]
+fn sku_di_sheet_lanjutan_tidak_menggandakan() {
+    let mut j = judul();
+    j.push(T("Lihat Berdasarkan"));
+    let mut order = pesanan(T("SIM-0001"), 9000.0, 10000.0, -1000.0);
+    order.push(T("Order"));
+    let mut lain = pesanan(T("SIM-0002"), 900.0, 1000.0, -100.0);
+    lain.push(T("Sku"));
+    let sku = |total, harga, admin| {
+        let mut b = pesanan(T("SIM-0001"), total, harga, admin);
+        b.push(T("Sku"));
+        b
+    };
+    let p = penghasilan(&buku(&[
+        ("Penghasilan - 1", vec![j.clone(), order, lain]),
+        (
+            "Penghasilan - 2",
+            vec![j, sku(3600.0, 4000.0, -400.0), sku(5400.0, 6000.0, -600.0)],
+        ),
+    ]));
+    let b: Vec<_> = p.pesanan.iter().filter(|b| b.nomor == "SIM-0001").collect();
+    assert_eq!(b.len(), 1);
+    assert_eq!(
+        nilai(b[0], "Total Penghasilan"),
+        Some(9000),
+        "{:?}",
+        p.peringatan
+    );
+}
+
+#[test]
+fn peringatan_rincian_digabung() {
+    let mut baris = vec![judul()];
+    for i in 0..250 {
+        let nomor = A(f64::from(100_000 + i));
+        baris.push(pesanan(nomor.clone(), 10.0, 10.0, 0.0));
+        baris.push(pesanan(nomor, 10.0, 10.0, 0.0));
+    }
+    baris.push(pesanan(T("SIM-0001"), 30.0, 30.0, 0.0));
+    baris.push(pesanan(T("SIM-0001"), 40.0, 40.0, 0.0));
+    let p = satu_sheet(baris);
+    assert_eq!(kode(&p), ["baris_dijumlahkan", "baris_rincian_dilewati"]);
+    assert!(p.peringatan[1].pesan.contains("250"));
+}
+
+#[tokio::test]
+async fn kolom_terlalu_banyak_punya_pesan_sendiri() {
+    use axum::response::IntoResponse;
+    let balasan = Galat::from(GalatLaporan::TerlaluBanyakKolom).into_response();
+    assert_eq!(balasan.status(), 413);
+    let isi = axum::body::to_bytes(balasan.into_body(), 4096)
+        .await
+        .unwrap();
+    let isi: serde_json::Value = serde_json::from_slice(&isi).unwrap();
+    assert_eq!(isi["kode"], "berkas_terlalu_besar");
+    assert_eq!(
+        isi["pesan"],
+        "Kolomnya terlalu banyak. Unggah laporan asli dari Seller Centre tanpa kolom tambahan."
+    );
 }
