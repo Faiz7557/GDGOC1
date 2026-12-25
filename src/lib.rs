@@ -89,11 +89,15 @@ pub async fn keadaan_dari_env() -> Result<Keadaan, Galat> {
 
 fn otak_dari_env() -> agen::Otak {
     let kunci = std::env::var("OPENAI_API_KEY").unwrap_or_default();
+    let kunci = kunci.trim();
     if std::env::var("AI_AKTIF").is_ok_and(|v| v == "0") || kunci.is_empty() {
         return agen::Otak::Mati;
     }
-    let model = std::env::var("MODEL_AI").unwrap_or_else(|_| luna::MODEL.into());
-    Luna::baru(luna::URL, &kunci, &model, luna::BATAS_WAKTU)
+    let model = std::env::var("MODEL_AI")
+        .ok()
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| luna::MODEL.into());
+    Luna::baru(luna::URL, kunci, &model, luna::BATAS_WAKTU)
         .map_or(agen::Otak::Mati, agen::Otak::Luna)
 }
 

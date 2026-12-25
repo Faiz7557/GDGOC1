@@ -8,6 +8,10 @@ use std::{fmt, time::Duration};
 pub const URL: &str = "https://api.openai.com/v1";
 pub const MODEL: &str = "gpt-6-luna";
 pub const BATAS_WAKTU: Duration = Duration::from_secs(30);
+// Dua percobaan 30 detik ditambah jeda ini harus muat di batas fungsi.
+const MAKS_JEDA: Duration = Duration::from_secs(5);
+// Di atas ini harga masukan berlipat, sedangkan pembukuan memakai harga dasar.
+const MAKS_TOKEN_MASUK: usize = 272_000;
 
 #[derive(Clone)]
 pub struct Luna {
@@ -52,7 +56,10 @@ impl Luna {
             http: reqwest::Client::builder()
                 .timeout(lama)
                 .build()
-                .map_err(|_| GalatOtak::Jaringan)?,
+                .map_err(|_| {
+                    eprintln!("ai: klien HTTP gagal dibuat, AI mati");
+                    GalatOtak::Jaringan
+                })?,
             url: url.into(),
             kunci: kunci.into(),
             model: model.into(),
@@ -62,6 +69,10 @@ impl Luna {
 
     pub(super) async fn sekali(&self, badan: &Value) -> Coba {
         let jeda = self.lama / 60;
+        if (badan.to_string().len() - byte_gambar(badan)) / 3 > MAKS_TOKEN_MASUK {
+            let galat = GalatOtak::Jawaban("masukan terlalu panjang");
+            return gagal(galat, Tagih::Tidak, None);
+        }
         let kiriman = self
             .http
             .post(format!("{}/responses", self.url))
@@ -85,15 +96,42 @@ impl Luna {
                 .get(RETRY_AFTER)
                 .and_then(|v| v.to_str().ok()?.parse().ok())
                 .map(Duration::from_secs);
+            if let Ok(v) = balasan.json::<Value>().await {
+                // `message` tidak pernah dicatat: bisa mengutip kunci atau masukan.
+                catat(&v, &["/error/code", "/error/param"]);
+            }
             let ulang = (kode == 429 || kode >= 500)
                 .then(|| tunggu.unwrap_or(jeda))
-                .filter(|t| *t <= self.lama);
+                .filter(|t| *t <= self.lama.min(MAKS_JEDA));
             return gagal(GalatOtak::Http(kode), Tagih::Tidak, ulang);
         }
         match balasan.json::<Value>().await {
             Ok(v) => urai(v),
             Err(e) => gagal(sebab(&e), Tagih::Pesanan, Some(jeda)),
         }
+    }
+}
+
+fn catat(v: &Value, medan: &[&str]) {
+    for m in medan {
+        if let Some(isi) = v.pointer(m).and_then(Value::as_str) {
+            eprintln!("ai: {m}={isi}");
+        }
+    }
+}
+
+// Gambar ditagih per petak, bukan per byte base64-nya (R32).
+fn byte_gambar(v: &Value) -> usize {
+    match v {
+        Value::Array(a) => a.iter().map(byte_gambar).sum(),
+        Value::Object(o) => o
+            .iter()
+            .map(|(k, v)| match v.as_str() {
+                Some(url) if k == "image_url" => url.len(),
+                _ => byte_gambar(v),
+            })
+            .sum(),
+        _ => 0,
     }
 }
 
@@ -156,6 +194,7 @@ fn urai(mut v: Value) -> Coba {
             tulis_cache: angka("/usage/input_tokens_details/cache_write_tokens").unwrap_or(0),
         });
     let selesai = v["status"] == "completed";
+    catat(&v, &["/incomplete_details/reason", "/error/code"]);
     let item = match v["output"].take() {
         Value::Array(a) => a,
         _ => Vec::new(),

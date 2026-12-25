@@ -8,7 +8,10 @@ use axum::{
 };
 use bersama::{RAHASIA, keadaan, minta_lengkap};
 use penagih_hak::{
-    agen::{Alat, GalatOtak, Masukan, Otak, Pakai, Tujuan, anggaran::panggil_berbayar, luna::Luna},
+    agen::{
+        Alat, GalatOtak, Keluaran, Masukan, Otak, Pakai, Panggilan, Tujuan,
+        anggaran::panggil_berbayar, luna::Luna,
+    },
     aplikasi,
 };
 use serde_json::{Value, json};
@@ -53,7 +56,8 @@ fn ok() -> Balasan {
 fn galat(kode: u16) -> Balasan {
     Balasan {
         kode,
-        badan: json!({ "error": { "message": format!("kunci salah {KUNCI}") } }),
+        badan: json!({ "error": { "message": format!("kunci salah {KUNCI}"),
+                                  "code": "kode_uji", "param": "param_uji" } }),
         ..ok()
     }
 }
@@ -266,6 +270,56 @@ async fn coba_ulang_sekali_untuk_429_dan_500() {
     let hasil = otak(&url, 500).panggil(masukan(Tujuan::Baca)).await;
     assert!(matches!(hasil, Err(GalatOtak::Http(429))), "{hasil:?}");
     assert_eq!(d.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn retry_after_lebih_dari_5_detik_tidak_ditunggu() {
+    let lama = Balasan {
+        retry_after: Some("20"),
+        ..galat(429)
+    };
+    let (url, d) = palsu(vec![lama, ok()]).await;
+    let mulai = Instant::now();
+    let hasil = otak(&url, 30_000).panggil(masukan(Tujuan::Baca)).await;
+    assert!(matches!(hasil, Err(GalatOtak::Http(429))), "{hasil:?}");
+    assert!(mulai.elapsed() < Duration::from_secs(2));
+    assert_eq!(d.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn masukan_terlalu_panjang_tidak_dikirim() {
+    let (url, d) = palsu(vec![ok()]).await;
+    let o = otak(&url, 10_000);
+    let besar = "a".repeat(3 * 272_000);
+    let mut m = masukan(Tujuan::Baca);
+    m.item = vec![json!({ "role": "user", "content": besar })];
+    let hasil = o.panggil(m).await;
+    assert!(matches!(hasil, Err(GalatOtak::Jawaban(_))), "{hasil:?}");
+    assert_eq!(d.lock().unwrap().len(), 0);
+
+    // Base64 gambar bukan ukuran tokennya (R32).
+    let mut m = masukan(Tujuan::BacaGambar);
+    m.item = vec![json!({ "role": "user", "content": [
+        { "type": "input_image", "image_url": format!("data:image/png;base64,{besar}") }
+    ] })];
+    assert!(o.panggil(m).await.is_ok());
+}
+
+#[test]
+fn debug_keluaran_tanpa_isi() {
+    let k = Keluaran {
+        item: vec![json!({ "content": "ISI-RAHASIA" })],
+        teks: Some("ISI-RAHASIA".into()),
+        panggilan: Some(Panggilan {
+            call_id: "c".into(),
+            nama: "selesai".into(),
+            argumen: "ISI-RAHASIA".into(),
+        }),
+        pakai: Pakai::default(),
+    };
+    let teks = format!("{k:?}");
+    assert!(teks.contains("selesai") && teks.contains("masuk"), "{teks}");
+    assert!(!teks.contains("ISI-RAHASIA"), "{teks}");
 }
 
 #[tokio::test]
@@ -506,6 +560,9 @@ async fn kunci_api_tidak_masuk_log_atau_galat() {
         assert!(keluaran.status.success(), "{log}");
         assert!(log.contains("ai: "), "tidak ada log untuk diperiksa: {log}");
         assert!(!log.contains("BOCOR"), "{log}");
+        for ada in ["kode_uji", "param_uji", "max_output_tokens"] {
+            assert!(log.contains(ada), "{ada}: {log}");
+        }
         assert!(!log.contains("pesan-penjual-pribadi"), "{log}");
         return;
     }
@@ -516,44 +573,77 @@ async fn kunci_api_tidak_masuk_log_atau_galat() {
     let galat_balik = o.panggil(m.clone()).await.unwrap_err();
     assert!(!format!("{galat_balik:?}").contains("BOCOR"));
     assert!(!format!("{o:?}").contains("BOCOR"));
+    let mut terpotong = ok();
+    terpotong.badan["status"] = json!("incomplete");
+    terpotong.badan["incomplete_details"] = json!({ "reason": "max_output_tokens" });
+    let (url_potong, _) = palsu(vec![terpotong]).await;
+    assert!(otak(&url_potong, 5000).panggil(m.clone()).await.is_err());
     // Kunci yang tidak bisa jadi header: galat reqwest tidak boleh mengutipnya.
     let rusak =
         Otak::Luna(Luna::baru(&url, "sk-BOCOR\n", "gpt-6-luna", Duration::from_secs(1)).unwrap());
     assert!(!format!("{:?}", rusak.panggil(m).await.unwrap_err()).contains("BOCOR"));
 }
 
+/// `cargo test --test luna -- --ignored panggilan_sungguhan --nocapture` (kunci dari `.env`).
 #[tokio::test]
 #[ignore = "memanggil OpenAI sungguhan dan berbiaya"]
 async fn panggilan_sungguhan() {
+    dotenvy::dotenv().ok();
     let kunci = std::env::var("OPENAI_API_KEY").unwrap_or_default();
-    if kunci.is_empty() {
-        println!("DILEWATI: OPENAI_API_KEY kosong, tidak ada panggilan sungguhan.");
-        return;
-    }
-    let model = std::env::var("MODEL_AI").unwrap_or_else(|_| "gpt-6-luna".into());
+    let kunci = kunci.trim();
+    assert!(
+        !kunci.is_empty(),
+        "OPENAI_API_KEY kosong: isi di .env, tidak ada yang diuji"
+    );
+    let model = std::env::var("MODEL_AI")
+        .ok()
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| "gpt-6-luna".into());
     let o = Otak::Luna(
         Luna::baru(
             "https://api.openai.com/v1",
-            &kunci,
+            kunci,
             &model,
             Duration::from_secs(30),
         )
         .unwrap(),
     );
+    let panggil = async |nama: &str, m: Masukan| {
+        let mulai = Instant::now();
+        let k = o.panggil(m).await.unwrap();
+        println!(
+            "{nama}: pakai {:?}, biaya {} nanodolar, lama {} ms",
+            k.pakai,
+            k.pakai.biaya(),
+            mulai.elapsed().as_millis()
+        );
+        assert!(k.pakai.masuk > 0);
+        k
+    };
+
     let skema = json!({ "type": "object", "additionalProperties": false, "required": ["jawab"],
                         "properties": { "jawab": { "type": "string" } } });
-    let k = o
-        .panggil(Masukan {
+    let k = panggil(
+        "skema",
+        Masukan {
             skema: Some(skema),
             ..masukan(Tujuan::Baca)
-        })
-        .await
-        .unwrap();
-    println!(
-        "teks: {:?}\npakai: {:?}\nbiaya: {} nanodolar",
-        k.teks,
-        k.pakai,
-        k.pakai.biaya()
-    );
-    assert!(k.pakai.masuk > 0 && k.teks.is_some());
+        },
+    )
+    .await;
+    assert!(k.teks.is_some());
+
+    // Bentuk paling berisiko: alat strict, lalu item keluaran dikirim ulang apa adanya.
+    let mut m = Masukan {
+        instruksi: "Panggil alat selesai dengan ringkasan satu kata. Setelah hasilnya datang, jawab satu kata.",
+        alat: ALAT,
+        ..masukan(Tujuan::Selidik)
+    };
+    let k = panggil("alat 1", m.clone()).await;
+    let call_id = k.panggilan.expect("alat tidak dipanggil").call_id;
+    m.item.extend(k.item);
+    m.item
+        .push(json!({ "type": "function_call_output", "call_id": call_id, "output": "{}" }));
+    let k = panggil("alat 2", m).await;
+    assert!(k.teks.is_some() || k.panggilan.is_some());
 }

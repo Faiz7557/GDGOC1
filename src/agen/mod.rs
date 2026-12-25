@@ -74,7 +74,7 @@ pub struct Masukan {
     pub skema: Option<Value>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Keluaran {
     /// Item keluaran apa adanya (termasuk penalaran terenkripsi), untuk dikirim ulang.
     pub item: Vec<Value>,
@@ -83,11 +83,29 @@ pub struct Keluaran {
     pub pakai: Pakai,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Panggilan {
     pub call_id: String,
     pub nama: String,
     pub argumen: String,
+}
+
+// Debug ditulis tangan: isi balasan memuat isi pesan penjual dan tidak boleh masuk log.
+impl std::fmt::Debug for Keluaran {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Keluaran")
+            .field("panggilan", &self.panggilan)
+            .field("pakai", &self.pakai)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for Panggilan {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Panggilan")
+            .field("nama", &self.nama)
+            .finish_non_exhaustive()
+    }
 }
 
 /// `masuk` sudah mencakup `cache` dan `tulis_cache`.
