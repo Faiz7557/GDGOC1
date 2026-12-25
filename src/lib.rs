@@ -1,3 +1,5 @@
+pub mod aturan;
+pub mod dasar;
 pub mod db;
 pub mod galat;
 pub mod kalender;
