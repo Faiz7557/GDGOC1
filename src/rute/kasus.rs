@@ -1,5 +1,6 @@
 use crate::{
     Keadaan,
+    aturan::periode_klaim,
     dasar::{self, PASAL_14},
     db,
     galat::Galat,
@@ -72,6 +73,26 @@ async fn pertanyaan(tx: &mut PgConnection, ruang: &Ruang, k: &Value) -> Result<V
                 "ya_tidak",
             )
         }
+        "laporan_pencairan" => {
+            let id = uuid(k["id"].as_str().unwrap_or(""))?;
+            let id = db::kasus::satu(tx, ruang.id, id).await?.pesanan_id;
+            let d = db::kasus::data_pesanan(tx, ruang.id, id.ok_or(Galat::Gangguan)?).await?;
+            let (dari, sampai) = periode_klaim(&d).ok_or(Galat::Gangguan)?;
+            (
+                format!(
+                    "Laporanmu belum mencakup {} sampai {}. Unggah laporan periode itu, atau cek \
+                     Seller Centre: apakah uangnya memang belum masuk?",
+                    tanggal(&dari.to_string()),
+                    tanggal(&sampai.to_string())
+                ),
+                "unggah_laporan_atau_belum_masuk",
+            )
+        }
+        // Tanpa tanggal pesanan, tenggat klaim tidak bisa dihitung.
+        "cek_laporan" if k["jenis"] == "selisih_ongkir" && k["dibuat_pada"].is_null() => (
+            "Unggah ekspor pesanan supaya tanggalnya diketahui.".into(),
+            "unggah_laporan",
+        ),
         "cek_laporan" => (
             "Jumlah komponen pesanan ini tidak sama dengan totalnya. Cek rinciannya di Seller \
              Centre, lalu pilih."
@@ -136,7 +157,8 @@ macro_rules! ubah_kasus {
     ($k:ident, $ruang:ident, $id:ident, |$tx:ident, $kasus:ident| $aksi:block) => {{
         let id = uuid(&$id)?;
         let mut $tx = $k.db.begin().await?;
-        db::laporan::kunci(&mut $tx, $ruang.id).await?;
+        let hari_ini = db::laporan::kunci(&mut $tx, $ruang.id).await?.1;
+        let $ruang = Ruang { hari_ini, ..$ruang };
         let $kasus = db::kasus::satu(&mut $tx, $ruang.id, id).await?;
         $aksi
         kasus::segarkan(&mut $tx, &$k.otak, &$ruang).await?;
@@ -151,6 +173,7 @@ struct Jawab {
     tetap_ajukan: Option<bool>,
     angka_benar: Option<bool>,
     bukti_dilampirkan: Option<bool>,
+    belum_masuk: Option<bool>,
 }
 
 /// Tepat satu jawaban, bertipe boolean.
@@ -164,6 +187,7 @@ fn baca_jawab(badan: &[u8]) -> Result<Jawab, Galat> {
         match nama.as_str() {
             "tetap_ajukan" => j.tetap_ajukan = nilai,
             "angka_benar" if nilai == Some(true) => j.angka_benar = nilai,
+            "belum_masuk" if nilai == Some(true) => j.belum_masuk = nilai,
             "bukti_dilampirkan" if nilai == Some(true) => j.bukti_dilampirkan = nilai,
             _ => return Err(salah()),
         }
@@ -183,6 +207,8 @@ pub async fn jawab(
             "pilihan_lewat_tenggat"
         } else if j.angka_benar.is_some() {
             "cek_laporan"
+        } else if j.belum_masuk.is_some() {
+            "laporan_pencairan"
         } else {
             "bukti_platform"
         };
@@ -197,6 +223,8 @@ pub async fn jawab(
             db::kasus::jawab(&mut tx, ruang.id, id, r#"{"tetap_ajukan":true}"#).await?;
         } else if j.angka_benar == Some(true) {
             db::kasus::jawab(&mut tx, ruang.id, id, r#"{"angka_benar":true}"#).await?;
+        } else if j.belum_masuk == Some(true) {
+            db::kasus::jawab(&mut tx, ruang.id, id, r#"{"belum_masuk":true}"#).await?;
         } else {
             let sebab = "bukti sudah dilampirkan";
             kasus::pindah(&mut tx, &ruang, id, Status::Siap, penjual, sebab).await?;
@@ -313,7 +341,7 @@ pub async fn berkas(
         [
             (header::CONTENT_TYPE, mime),
             (header::CONTENT_DISPOSITION, "inline".into()),
-            (header::CACHE_CONTROL, "private".into()),
+            (header::CACHE_CONTROL, "private, no-store".into()),
         ],
         isi,
     )

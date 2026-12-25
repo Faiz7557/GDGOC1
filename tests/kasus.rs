@@ -11,6 +11,7 @@ use penagih_hak::{
     aplikasi,
     aturan::{Jenis, JenisKeputusan, dugaan},
     db,
+    galat::Galat,
     kasus::{self, Pelaku, Status},
     rute::ruang::{Mode, Ruang},
     uang::Rupiah,
@@ -191,7 +192,7 @@ fn baca_pesan_dengan_pola() {
     use JenisKeputusan::*;
     let t = "2026-12-08".parse().unwrap();
     let satu = |teks: &str| {
-        let mut e = baca_aturan(teks, t);
+        let mut e = baca_aturan(teks, t, &Default::default());
         assert_eq!(e.len(), 1, "{teks}: {e:?}");
         e.remove(0)
     };
@@ -232,7 +233,11 @@ fn baca_pesan_dengan_pola() {
         assert_eq!(e.jenis, jenis, "{teks}");
         assert!(teks.contains(&e.kutipan), "{teks}: {}", e.kutipan);
     }
-    let dua = baca_aturan("Banding SIM-1001 disetujui. Banding UJI-2002 ditolak.", t);
+    let dua = baca_aturan(
+        "Banding SIM-1001 disetujui. Banding UJI-2002 ditolak.",
+        t,
+        &Default::default(),
+    );
     let hasil: Vec<_> = dua
         .iter()
         .map(|e| (e.nomor_pesanan.as_deref().unwrap(), e.jenis))
@@ -482,7 +487,7 @@ async fn foto_mengubah_1007_jadi_siap(db: PgPool) {
     assert_eq!(h["content-type"], "image/png");
     assert_eq!(h["x-content-type-options"], "nosniff");
     assert_eq!(h["content-disposition"], "inline");
-    assert_eq!(h["cache-control"], "private");
+    assert_eq!(h["cache-control"], "private, no-store");
     let isi = axum::body::to_bytes(balasan.into_body(), usize::MAX)
         .await
         .unwrap();
@@ -700,7 +705,8 @@ async fn laporan_dihapus_tidak_menyisakan_tagihan(db: PgPool) {
     }
     let r = ringkasan(&app, &cookie).await;
     // Yang tersisa hanya klaim yang dasarnya pesan platform, bukan baris laporan.
-    assert_eq!(r["angka"]["bisa_ditagih"], 4_264_650);
+    assert_eq!(r["angka"]["bisa_ditagih"], 0);
+    assert_eq!(cari(&r, Some("SIM-1002"))["butuh"], "laporan_pencairan");
     for nomor in [Some("SIM-1001"), Some("SIM-1003"), Some("SIM-1007"), None] {
         assert_eq!(cari(&r, nomor)["alasan"], "tidak_ada_potongan", "{nomor:?}");
     }
@@ -893,4 +899,269 @@ async fn sinkron_2000_pesanan_cepat(db: PgPool) {
     println!("2000 pesanan: pertama {pertama:?}, kedua {kedua:?}");
     assert!(pertama.as_secs() < 10 && kedua.as_secs() < 5);
     assert_eq!(angka(&db, "SELECT count(*) FROM bukti").await, 2000);
+}
+
+#[test]
+fn pesan_ragu_tidak_jadi_putusan() {
+    use JenisKeputusan::TidakJelas;
+    let t = "2026-12-08".parse().unwrap();
+    let baca = |teks: &str| baca_aturan(teks, t, &Default::default());
+    for teks in [
+        "Banding SIM-1001 dapat disetujui apabila Anda mengirim bukti.",
+        "Banding SIM-1001 disetujui apabila Anda mengirim bukti.",
+        "Persetujuan banding SIM-1001 yang sebelumnya disetujui kini dibatalkan.",
+        "Banding SIM-1001 disetujui. Setelah peninjauan ulang, keputusan tersebut kami batalkan.",
+        "Banding pembeli untuk SIM-1001 disetujui.",
+        "Klaim dari pembeli untuk SIM-1001 disetujui sebesar Rp200.000.",
+        "Banding SIM-1001 disetujui, sedangkan SIM-1002 masih ditinjau.",
+        "Setelah ditinjau ulang, kami memutuskan mendukung pembeli untuk SIM-1001.",
+        "Banding SIM-1001 disetujui. Sayangnya pencairannya gagal.",
+    ] {
+        for e in baca(teks) {
+            assert_eq!(e.jenis, TidakJelas, "{teks}: {e:?}");
+            assert_eq!((e.nominal, e.janji_sampai), (None, None), "{teks}");
+        }
+    }
+    // Nomor dicocokkan utuh: SIM-1001 tidak ikut kalimat SIM-10010.
+    let e = baca("Banding SIM-10010 ditolak. Banding SIM-1001 disetujui.");
+    let jenis: Vec<_> = e.iter().map(|e| e.jenis).collect();
+    assert_eq!(
+        jenis,
+        [
+            JenisKeputusan::BandingDitolak,
+            JenisKeputusan::BandingDisetujui
+        ]
+    );
+    // Nominal hanya dari kalimat putusan.
+    let e = baca("Klaim SIM-1002 disetujui. Harga barang Rp5.000.000.");
+    assert_eq!(e[0].jenis, JenisKeputusan::KlaimDisetujui);
+    assert_eq!(e[0].nominal, None);
+}
+
+#[test]
+fn nomor_angka_dikenali_dari_daftar() {
+    let t = "2026-12-08".parse().unwrap();
+    let dikenal = ["2612081234".to_string()].into();
+    let e = baca_aturan("Banding 2612081234 disetujui. Resi 99887766.", t, &dikenal);
+    assert_eq!(e.len(), 1);
+    assert_eq!(e[0].nomor_pesanan.as_deref(), Some("2612081234"));
+}
+
+#[sqlx::test]
+async fn pesan_tanpa_nomor_disimpan_dan_ditandai(db: PgPool) {
+    let (app, cookie) = contoh(&db).await;
+    jalankan(
+        &db,
+        "UPDATE dokumen SET teks = 'Banding Anda disetujui.', dibaca_pada = NULL
+         WHERE tanggal = '2026-12-12'",
+    )
+    .await;
+    jalankan(&db, "DELETE FROM keputusan WHERE tanggal = '2026-12-12'").await;
+    ringkasan(&app, &cookie).await;
+    let sql = "SELECT count(*) FROM keputusan
+               WHERE nomor_pesanan = '?' AND jenis = 'tidak_jelas'";
+    assert_eq!(angka(&db, sql).await, 1);
+    let (kode, data) = kirim(&app, &cookie, "GET", "/api/data", "").await;
+    assert_eq!(kode, 200, "{data}");
+    let tanda: Vec<bool> = data["pesan"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["tanpa_nomor"].as_bool().unwrap())
+        .collect();
+    assert_eq!(tanda.iter().filter(|&&t| t).count(), 1, "{data}");
+}
+
+#[sqlx::test]
+async fn balasan_belum_jelas_tidak_menghanguskan(db: PgPool) {
+    let (app, cookie) = contoh(&db).await;
+    let id = id_kasus(&app, &cookie, "SIM-1001").await;
+    jadikan_terkirim(&db, &id, "2026-12-20").await;
+    balas(&db, "SIM-1001", "tidak_jelas", "2026-12-05").await;
+    assert_eq!(lihat(&app, &cookie, &id).await["status"], "terkirim");
+    ringkasan(&app, &cookie).await;
+    assert_eq!(lihat(&app, &cookie, &id).await["status"], "terkirim");
+}
+
+#[sqlx::test]
+async fn unggah_dan_hapus_menyinkronkan(db: PgPool) {
+    let (app, cookie) = contoh(&db).await;
+    let status = "SELECT count(*) FROM kasus k JOIN pesanan p ON p.id = k.pesanan_id
+                  WHERE p.nomor = 'SIM-1001' AND k.status = 'siap'";
+    assert_eq!(angka(&db, status).await, 1);
+    let laporan: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM laporan")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    for id in laporan {
+        let rute = format!("/api/laporan/{id}");
+        assert_eq!(kirim(&app, &cookie, "DELETE", &rute, "").await.0, 200);
+    }
+    // Tanpa GET /ruang di antaranya.
+    assert_eq!(angka(&db, status).await, 0);
+    let berkas = buku(&[(
+        "Income",
+        vec![
+            vec![
+                T("No. Pesanan"),
+                T("Total Penghasilan"),
+                T("Ongkos Kirim Pengembalian Barang"),
+                T("Tanggal Dana Dilepaskan"),
+            ],
+            vec![T("SIM-1001"), A(-5000.0), A(-5000.0), T("2026-12-10")],
+        ],
+    )]);
+    let mut badan =
+        b"--BATAS\r\nContent-Disposition: form-data; name=\"berkas\"; filename=\"a.xlsx\"\r\n\r\n"
+            .to_vec();
+    badan.extend_from_slice(&berkas);
+    badan.extend_from_slice(b"\r\n--BATAS--\r\n");
+    let permintaan = Request::builder()
+        .method("POST")
+        .uri("/api/laporan")
+        .header(HOST.0, HOST.1)
+        .header(ASAL.0, ASAL.1)
+        .header("cookie", &cookie)
+        .header("content-type", "multipart/form-data; boundary=BATAS")
+        .body(Body::from(badan))
+        .unwrap();
+    assert_eq!(app.clone().oneshot(permintaan).await.unwrap().status(), 200);
+    assert_eq!(angka(&db, status).await, 1);
+}
+
+#[sqlx::test]
+async fn laporan_pencairan_ditanyakan(db: PgPool) {
+    let (app, cookie) = contoh(&db).await;
+    let id = id_kasus(&app, &cookie, "SIM-1002").await;
+    jalankan(&db, "DELETE FROM laporan WHERE jenis = 'penghasilan'").await;
+    ringkasan(&app, &cookie).await;
+    let k = lihat(&app, &cookie, &id).await;
+    assert_eq!(k["butuh"], "laporan_pencairan");
+    assert_eq!(
+        k["pertanyaan"]["teks"],
+        "Laporanmu belum mencakup 8 Des 2026 sampai 17 Des 2026. Unggah laporan periode itu, \
+         atau cek Seller Centre: apakah uangnya memang belum masuk?"
+    );
+    for badan in [
+        json!({ "angka_benar": true }),
+        json!({ "belum_masuk": false }),
+    ] {
+        let kode = ubah(&app, &cookie, &id, "jawab", badan).await.0;
+        assert!(kode == 400 || kode == 409, "{kode}");
+    }
+    let (kode, k) = ubah(&app, &cookie, &id, "jawab", json!({ "belum_masuk": true })).await;
+    assert_eq!(kode, 200, "{k}");
+    assert_eq!(k["status"], "siap");
+    // Janji SIM-1015 lewat, tetapi laporan belum sampai ke sana.
+    jalankan(&db, "UPDATE ruang SET hari_simulasi = '2027-01-07'").await;
+    let r = ringkasan(&app, &cookie).await;
+    assert_eq!(cari(&r, Some("SIM-1015"))["status"], "ditahan");
+    assert_eq!(cari(&r, Some("SIM-1015"))["butuh"], "laporan_pencairan");
+}
+
+#[sqlx::test]
+async fn pindah_tanpa_medan_wajib_ditolak(db: PgPool) {
+    let (app, cookie) = contoh(&db).await;
+    let ruang = ruang_tunggal(&db).await;
+    for (nomor, ke) in [
+        ("SIM-1001", Status::Ditahan),
+        ("SIM-1001", Status::TidakDitagih),
+        ("SIM-1001", Status::Menunggu),
+    ] {
+        let id = id_kasus(&app, &cookie, nomor).await.parse().unwrap();
+        let mut tx = db.begin().await.unwrap();
+        let hasil = kasus::pindah(&mut tx, &ruang, id, ke, Pelaku::Sistem, "uji").await;
+        assert!(
+            matches!(hasil, Err(Galat::StatusTidakSah)),
+            "{ke:?} {hasil:?}"
+        );
+    }
+}
+
+#[sqlx::test]
+async fn berkas_tidak_disimpan_peramban(db: PgPool) {
+    let (app, cookie) = contoh(&db).await;
+    let id = id_kasus(&app, &cookie, "SIM-1007").await;
+    assert_eq!(unggah_foto(&app, &cookie, &id, "lainnya", PNG).await.0, 200);
+    let berkas: Uuid = sqlx::query_scalar("SELECT id FROM berkas")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let rute = format!("/api/berkas/{berkas}");
+    let header = [HOST, ASAL, ("cookie", cookie.as_str())];
+    let (_, header, _) = minta_lengkap(app.clone(), "GET", &rute, &header, "").await;
+    assert_eq!(header["cache-control"], "private, no-store");
+}
+
+#[sqlx::test]
+async fn pernah_dikirim_tetap_melindungi_laporan(db: PgPool) {
+    let (app, cookie) = contoh(&db).await;
+    let id = id_kasus(&app, &cookie, "SIM-1001").await;
+    jadikan_terkirim(&db, &id, "2027-01-20").await;
+    jalankan(
+        &db,
+        &format!("UPDATE kasus SET status = 'ditutup' WHERE id = '{id}'"),
+    )
+    .await;
+    let laporan: Vec<Uuid> = sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT DISTINCT c.laporan_id FROM bukti b JOIN komponen c ON c.id = b.komponen_id
+         WHERE b.kasus_id = '{id}'"
+    )))
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    let rute = format!("/api/laporan/{}", laporan[0]);
+    assert_eq!(kirim(&app, &cookie, "DELETE", &rute, "").await.0, 409);
+}
+
+#[sqlx::test]
+async fn total_toko_hanya_melihat_pph_di_jendela(db: PgPool) {
+    let (app, cookie) = contoh(&db).await;
+    // Pesanan dengan PPh 22 di luar 1-5 Agustus tidak boleh menahan kasus toko.
+    jalankan(
+        &db,
+        "INSERT INTO komponen (ruang_id, pesanan_id, laporan_id, sheet, baris, nama, jumlah,
+           dilepas_pada, no_pengajuan)
+         SELECT c.ruang_id, p.id, c.laporan_id, c.sheet, 999, 'PPh 22', -100, '2026-09-10', 'uji'
+         FROM komponen c JOIN pesanan p ON p.nomor = 'SIM-1001' LIMIT 1",
+    )
+    .await;
+    jalankan(
+        &db,
+        "UPDATE pesanan SET total_cocok = false WHERE nomor = 'SIM-1001'",
+    )
+    .await;
+    let r = ringkasan(&app, &cookie).await;
+    assert_eq!(cari(&r, None)["status"], "siap", "{r}");
+}
+
+#[sqlx::test]
+async fn tanggal_pesanan_tak_diketahui_minta_ekspor(db: PgPool) {
+    let (app, cookie) = contoh(&db).await;
+    let id = id_kasus(&app, &cookie, "SIM-1007").await;
+    jalankan(
+        &db,
+        "UPDATE pesanan SET dibuat_pada = NULL WHERE nomor = 'SIM-1007'",
+    )
+    .await;
+    ringkasan(&app, &cookie).await;
+    let k = lihat(&app, &cookie, &id).await;
+    assert_eq!(k["butuh"], "cek_laporan");
+    assert_eq!(
+        k["pertanyaan"]["teks"],
+        "Unggah ekspor pesanan supaya tanggalnya diketahui."
+    );
+}
+
+#[sqlx::test]
+async fn kunci_membaca_hari_terbaru(db: PgPool) {
+    let _ = contoh(&db).await;
+    let ruang = ruang_tunggal(&db).await;
+    jalankan(&db, "UPDATE ruang SET hari_simulasi = '2027-01-07'").await;
+    let mut tx = db.begin().await.unwrap();
+    let (mode, hari) = db::laporan::kunci(&mut tx, ruang.id).await.unwrap();
+    assert_eq!(
+        (mode.as_str(), hari.to_string().as_str()),
+        ("contoh", "2027-01-07")
+    );
 }

@@ -1,8 +1,9 @@
+use crate::kalender::hari_ini_wib;
 use crate::{
     galat::Galat,
     laporan::{BarisSelisih, Laporan, Penghasilan, Peringatan, urai},
 };
-use chrono::NaiveDate;
+use chrono::{NaiveDate, Utc};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
@@ -46,13 +47,15 @@ impl Default for Pesanan {
 }
 
 /// Mengantrekan semua penulisan data satu ruang, supaya dua unggahan atau dua pengisian
-/// toko contoh tidak saling menyela. Mengembalikan mode ruang.
-pub async fn kunci(tx: &mut PgConnection, ruang_id: Uuid) -> Result<String, Galat> {
-    sqlx::query_scalar("SELECT mode FROM ruang WHERE id = $1 FOR UPDATE")
-        .bind(ruang_id)
-        .fetch_optional(tx)
-        .await?
-        .ok_or(Galat::TidakAda)
+/// toko contoh tidak saling menyela. Mengembalikan mode dan hari ini ruang, dibaca di bawah kunci.
+pub async fn kunci(tx: &mut PgConnection, ruang_id: Uuid) -> Result<(String, NaiveDate), Galat> {
+    let (mode, hari): (String, Option<NaiveDate>) =
+        sqlx::query_as("SELECT mode, hari_simulasi FROM ruang WHERE id = $1 FOR UPDATE")
+            .bind(ruang_id)
+            .fetch_optional(tx)
+            .await?
+            .ok_or(Galat::TidakAda)?;
+    Ok((mode, hari.unwrap_or_else(|| hari_ini_wib(Utc::now()))))
 }
 
 pub struct Berkas {
@@ -422,7 +425,10 @@ pub async fn hapus(tx: &mut PgConnection, ruang_id: Uuid, id: Uuid) -> Result<Ve
            WHERE b.ruang_id = $1 AND $2 IN (c.laporan_id, p.laporan_id, s.laporan_id)
              AND (k.status IN ('disetujui','terkirim','tanpa_jawaban','dijanjikan',
                     'ditolak_platform','kembali')
-                  OR k.butuh = 'bukti_platform'))",
+                  OR k.butuh = 'bukti_platform'
+                  OR EXISTS (SELECT 1 FROM surat t JOIN kiriman x
+                       ON x.ruang_id = $1 AND x.surat_id = t.id
+                     WHERE t.ruang_id = $1 AND t.kasus_id = k.id)))",
     )
     .bind(ruang_id)
     .bind(id)
@@ -486,8 +492,10 @@ pub async fn daftar(tx: &mut PgConnection, ruang_id: Uuid) -> Result<Value, Gala
     .await?;
     let pesan: String = sqlx::query_scalar(
         "SELECT coalesce(json_agg(x ORDER BY x.tanggal, x.dibuat), '[]')::text FROM (
-           SELECT id, asal, teks, tanggal, dibenarkan, dibuat
-           FROM dokumen WHERE ruang_id = $1) x",
+           SELECT id, asal, teks, tanggal, dibenarkan, dibuat,
+             EXISTS (SELECT 1 FROM keputusan k WHERE k.ruang_id = $1 AND k.dokumen_id = d.id
+               AND k.aktif AND k.nomor_pesanan = '?') AS tanpa_nomor
+           FROM dokumen d WHERE ruang_id = $1) x",
     )
     .bind(ruang_id)
     .fetch_one(tx)

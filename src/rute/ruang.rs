@@ -160,7 +160,9 @@ fn alamat<'a>(k: &Keadaan, header: &'a HeaderMap) -> &'a str {
 async fn ringkasan(k: &Keadaan, b: &db::ruang::Baris) -> Result<Json<Value>, Galat> {
     let ruang = Ruang::from(b);
     let mut tx = k.db.begin().await?;
-    db::laporan::kunci(&mut tx, ruang.id).await?;
+    // Hari dibaca ulang di bawah kunci: `b` bisa sudah basi.
+    let hari_ini = db::laporan::kunci(&mut tx, ruang.id).await?.1;
+    let ruang = Ruang { hari_ini, ..ruang };
     kasus::segarkan(&mut tx, &k.otak, &ruang).await?;
     let mut hasil = db::kasus::ringkasan(&mut tx, ruang.id).await?;
     tx.commit().await?;

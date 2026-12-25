@@ -190,7 +190,8 @@ async fn laporan_tumpang_tindih_tidak_ganda(db: PgPool) {
     let (kode, badan) = kirim(&app, &cookie, "DELETE", &format!("/api/laporan/{id}")).await;
     assert_eq!(kode, 200, "{badan}");
     assert_eq!(badan["peringatan"][0]["kode"], "periode_tumpang_tindih");
-    assert_eq!(jumlah_baris(&db).await, [1, 1, 2, 0, 0]);
+    // Pesanan yang kasusnya sudah ada tetap tinggal walau angkanya terhapus.
+    assert_eq!(jumlah_baris(&db).await, [1, 2, 2, 0, 0]);
 }
 
 #[sqlx::test]
@@ -725,7 +726,8 @@ async fn hapus_laporan_membersihkan_status_dan_pesanan_kosong(db: PgPool) {
     hapus_laporan(&app, &cookie, &e2).await;
     assert_eq!(teks(&db, daftar).await, "SIM-1001; SIM-1005");
     hapus_laporan(&app, &cookie, &m).await;
-    assert_eq!(teks(&db, daftar).await, "SIM-1005");
+    // SIM-1001 punya kasus hasil sinkron sejak m.xlsx diunggah.
+    assert_eq!(teks(&db, daftar).await, "SIM-1001; SIM-1005");
 }
 
 #[sqlx::test]

@@ -1,6 +1,8 @@
 use crate::{
     agen::baca::Entri,
-    aturan::{Angka, DataPesanan, Jawaban, JenisKeputusan, Keputusan, Selisih, Sumber},
+    aturan::{
+        Angka, DataPesanan, Jawaban, JenisKeputusan, Keputusan, Selisih, Sumber, di_jendela_pph,
+    },
     galat::Galat,
     uang::Rupiah,
 };
@@ -151,7 +153,7 @@ pub async fn muat(
             tanggal,
         };
         if angka.nama.eq_ignore_ascii_case("PPh 22") {
-            toko.total_cocok &= d.total_cocok;
+            toko.total_cocok &= d.total_cocok || !di_jendela_pph(angka.tanggal);
             toko.komponen.push(angka.clone());
         }
         d.komponen.push(angka);
@@ -257,6 +259,7 @@ pub async fn muat(
         if let Some(d) = d {
             d.jawaban.tetap_ajukan |= j["tetap_ajukan"] == true;
             d.jawaban.angka_benar |= j["angka_benar"] == true;
+            d.jawaban.belum_masuk |= j["belum_masuk"] == true;
         }
     }
     Ok((hasil, toko))
@@ -288,7 +291,12 @@ pub async fn kiriman(
     Ok(baris.into_iter().map(|b| (b.0, (b.1, b.2))).collect())
 }
 
-pub async fn ubah(tx: &mut PgConnection, ruang_id: Uuid, id: Uuid, isi: &Isi) -> Result<(), Galat> {
+pub(crate) async fn ubah(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    id: Uuid,
+    isi: &Isi,
+) -> Result<(), Galat> {
     sqlx::query(
         "UPDATE kasus SET status = $3, nominal = $4, jalur = $5, butuh = $6, alasan = $7,
            tenggat = $8, janji_sampai = $9, diubah = now()
@@ -308,7 +316,7 @@ pub async fn ubah(tx: &mut PgConnection, ruang_id: Uuid, id: Uuid, isi: &Isi) ->
     Ok(())
 }
 
-pub async fn catat(
+pub(crate) async fn catat(
     tx: &mut PgConnection,
     ruang_id: Uuid,
     kasus: &[Uuid],
@@ -427,6 +435,14 @@ pub async fn samakan_bukti(
     Ok(())
 }
 
+pub async fn nomor_ruang(tx: &mut PgConnection, ruang_id: Uuid) -> Result<HashSet<String>, Galat> {
+    let nomor: Vec<String> = sqlx::query_scalar("SELECT nomor FROM pesanan WHERE ruang_id = $1")
+        .bind(ruang_id)
+        .fetch_all(tx)
+        .await?;
+    Ok(nomor.into_iter().collect())
+}
+
 pub async fn pesan_belum_dibaca(
     tx: &mut PgConnection,
     ruang_id: Uuid,
@@ -440,18 +456,22 @@ pub async fn pesan_belum_dibaca(
     .await?)
 }
 
-/// Entri tanpa nomor pesanan tidak disimpan: tabelnya mewajibkan nomor.
+/// Entri tanpa nomor pesanan disimpan sebagai `?` `tidak_jelas`, untuk ditanyakan ke penjual.
 pub async fn simpan_keputusan(
     tx: &mut PgConnection,
     ruang_id: Uuid,
     entri: &[(Uuid, NaiveDate, Entri)],
     dibaca: &[Uuid],
 ) -> Result<(), Galat> {
-    let bernomor: Vec<_> = entri
-        .iter()
-        .filter(|e| e.2.nomor_pesanan.is_some())
-        .collect();
-    let arti = |j| NAMA_ARTI.iter().find(|a| a.0 == j).map(|a| a.1);
+    let tanpa = |e: &Entri| e.nomor_pesanan.is_none();
+    let arti = |e: &Entri| {
+        let jenis = if tanpa(e) {
+            JenisKeputusan::TidakJelas
+        } else {
+            e.jenis
+        };
+        NAMA_ARTI.iter().find(|a| a.0 == jenis).map(|a| a.1)
+    };
     sqlx::query(
         "INSERT INTO keputusan (ruang_id, dokumen_id, nomor_pesanan, jenis, tanggal, nominal,
            janji_sampai, kutipan, dibaca_oleh)
@@ -460,29 +480,29 @@ pub async fn simpan_keputusan(
          ON CONFLICT DO NOTHING",
     )
     .bind(ruang_id)
-    .bind(bernomor.iter().map(|e| e.0).collect::<Vec<_>>())
+    .bind(entri.iter().map(|e| e.0).collect::<Vec<_>>())
     .bind(
-        bernomor
+        entri
             .iter()
-            .map(|e| e.2.nomor_pesanan.as_deref())
+            .map(|e| e.2.nomor_pesanan.as_deref().unwrap_or("?"))
             .collect::<Vec<_>>(),
     )
-    .bind(bernomor.iter().map(|e| arti(e.2.jenis)).collect::<Vec<_>>())
-    .bind(bernomor.iter().map(|e| e.1).collect::<Vec<_>>())
+    .bind(entri.iter().map(|e| arti(&e.2)).collect::<Vec<_>>())
+    .bind(entri.iter().map(|e| e.1).collect::<Vec<_>>())
     .bind(
-        bernomor
+        entri
             .iter()
-            .map(|e| e.2.nominal.map(|n| n.0))
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        bernomor
-            .iter()
-            .map(|e| e.2.janji_sampai)
+            .map(|e| e.2.nominal.filter(|_| !tanpa(&e.2)).map(|n| n.0))
             .collect::<Vec<_>>(),
     )
     .bind(
-        bernomor
+        entri
+            .iter()
+            .map(|e| e.2.janji_sampai.filter(|_| !tanpa(&e.2)))
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        entri
             .iter()
             .map(|e| e.2.kutipan.as_str())
             .collect::<Vec<_>>(),

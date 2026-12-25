@@ -2,6 +2,7 @@
 
 use crate::{aturan::JenisKeputusan, kalender::tambah_hari_kerja, uang::Rupiah};
 use chrono::NaiveDate;
+use std::collections::HashSet;
 
 #[derive(Debug, Clone)]
 pub struct Entri {
@@ -44,17 +45,16 @@ fn kata(teks: &str) -> Vec<String> {
 }
 
 // ponytail: nomor resi berhuruf-angka ikut terbaca sebagai pesanan; akibatnya paling buruk
-// pesan jadi `tidak_jelas`. Cocokkan ke daftar pesanan bila itu sering terjadi.
-fn nomor_pesanan(teks: &str) -> Vec<&str> {
+// pesan jadi `tidak_jelas`. Cocokkan hanya ke `dikenal` bila itu sering terjadi.
+fn nomor_pesanan<'a>(teks: &'a str, dikenal: &HashSet<String>) -> Vec<&'a str> {
     let mut hasil: Vec<&str> = Vec::new();
     for t in teks.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')) {
         let t = t.trim_matches('-');
-        if (4..=40).contains(&t.len())
+        let mirip = (4..=40).contains(&t.len())
             && t.bytes().any(|b| b.is_ascii_alphabetic())
             && t.bytes().filter(u8::is_ascii_digit).count() >= 3
-            && !t.to_ascii_lowercase().starts_with("rp")
-            && !hasil.contains(&t)
-        {
+            && !t.to_ascii_lowercase().starts_with("rp");
+        if (mirip || dikenal.contains(t)) && !hasil.contains(&t) {
             hasil.push(t);
         }
     }
@@ -62,9 +62,12 @@ fn nomor_pesanan(teks: &str) -> Vec<&str> {
 }
 
 /// Keputusan yang disebut satu kalimat. `None`: ada kata putusan yang artinya tidak pasti.
-fn putusan(kalimat: &str) -> Vec<Option<JenisKeputusan>> {
+fn putusan(kalimat: &str, banyak_nomor: bool) -> Vec<Option<JenisKeputusan>> {
     use JenisKeputusan::*;
     let kata = kata(kalimat);
+    let ada = |cari: &[&str]| kata.iter().any(|k| cari.contains(&k.as_str()));
+    // Syarat di mana pun dalam kalimat membuat putusannya belum tentu.
+    let bersyarat = ada(&["jika", "apabila", "bila", "kalau", "akan", "dapat"]);
     let mut hasil = Vec::new();
     let mut pokok = "";
     for (i, k) in kata.iter().enumerate() {
@@ -74,15 +77,14 @@ fn putusan(kalimat: &str) -> Vec<Option<JenisKeputusan>> {
             "klaim" if kata.get(i + 1).is_some_and(|k| k == "pembeli") => pokok = "klaim pembeli",
             "klaim" => pokok = "klaim",
             "disetujui" | "ditolak" => {
-                let ragu = kata[..i]
+                let ingkar = kata[i.saturating_sub(3)..i]
                     .iter()
-                    .any(|k| ["jika", "apabila", "bila", "kalau", "akan"].contains(&k.as_str()))
-                    || kata[i.saturating_sub(3)..i]
-                        .iter()
-                        .any(|k| k == "tidak" || k == "belum");
+                    .any(|k| k == "tidak" || k == "belum");
                 match (pokok, k.as_str()) {
                     ("klaim pembeli", "ditolak") => {}
-                    _ if ragu => hasil.push(None),
+                    _ if bersyarat || ingkar || banyak_nomor || ada(&["pembeli"]) => {
+                        hasil.push(None)
+                    }
                     ("banding", "disetujui") => hasil.push(Some(BandingDisetujui)),
                     ("banding", "ditolak") => hasil.push(Some(BandingDitolak)),
                     ("klaim", "disetujui") => hasil.push(Some(KlaimDisetujui)),
@@ -93,6 +95,15 @@ fn putusan(kalimat: &str) -> Vec<Option<JenisKeputusan>> {
         }
     }
     hasil
+}
+
+/// Kata yang bisa membalik putusan yang disebut di kalimat lain.
+fn membatalkan(kalimat: &str) -> bool {
+    kata(kalimat).iter().any(|k| {
+        ["batal", "cabut", "menolak", "gagal"]
+            .iter()
+            .any(|akar| k.contains(akar))
+    })
 }
 
 /// Satu-satunya nominal yang tertulis. "Rp1,5 juta" dan sejenisnya tidak ditebak.
@@ -143,15 +154,33 @@ fn hari_kerja(lingkup: &[&str]) -> Option<u32> {
         .max()
 }
 
-fn entri(teks: &str, lingkup: &[&str], nomor: Option<&str>, tanggal: NaiveDate) -> Entri {
+fn entri(
+    teks: &str,
+    lingkup: &[&str],
+    nomor: Option<&str>,
+    tanggal: NaiveDate,
+    dikenal: &HashSet<String>,
+) -> Entri {
     use JenisKeputusan::{BukanKeputusan, TidakJelas};
     let semua: Vec<_> = lingkup
         .iter()
-        .flat_map(|&k| putusan(k).into_iter().map(move |p| (p, k)))
+        .flat_map(|&k| {
+            let banyak = nomor_pesanan(k, dikenal).len() > 1;
+            putusan(k, banyak).into_iter().map(move |p| (p, k))
+        })
         .collect();
     let (jenis, kutipan) = match semua.first() {
+        _ if lingkup.iter().any(|k| membatalkan(k)) => (TidakJelas, teks.trim()),
         Some(&(Some(j), k)) if semua.iter().all(|s| s.0 == Some(j)) => (j, k),
         Some(_) => (TidakJelas, teks.trim()),
+        // "memutuskan mendukung pembeli" itu putusan, walau didahului "ditinjau".
+        None if lingkup
+            .iter()
+            .flat_map(|k| kata(k))
+            .any(|k| k == "memutuskan" || k == "mendukung") =>
+        {
+            (TidakJelas, teks.trim())
+        }
         None => lingkup
             .iter()
             .find(|k| {
@@ -165,7 +194,7 @@ fn entri(teks: &str, lingkup: &[&str], nomor: Option<&str>, tanggal: NaiveDate) 
     Entri {
         nomor_pesanan: nomor.map(str::to_string),
         jenis,
-        nominal: nominal(lingkup).filter(|_| diputuskan),
+        nominal: nominal(&[kutipan]).filter(|_| diputuskan),
         janji_hari_kerja: janji,
         janji_sampai: janji.map(|n| tambah_hari_kerja(tanggal, n)),
         kutipan: kutipan.to_string(),
@@ -173,17 +202,32 @@ fn entri(teks: &str, lingkup: &[&str], nomor: Option<&str>, tanggal: NaiveDate) 
 }
 
 /// Satu entri per nomor pesanan; tanpa nomor, satu entri kosong untuk ditanyakan ke penjual.
-pub fn baca_aturan(teks: &str, tanggal: NaiveDate) -> Vec<Entri> {
+/// `dikenal`: nomor pesanan ruang ini, supaya yang angka semua juga terbaca.
+pub fn baca_aturan(teks: &str, tanggal: NaiveDate, dikenal: &HashSet<String>) -> Vec<Entri> {
     let kalimat = kalimat(teks);
-    let nomor = nomor_pesanan(teks);
+    let nomor = nomor_pesanan(teks, dikenal);
     if nomor.len() < 2 {
-        return vec![entri(teks, &kalimat, nomor.first().copied(), tanggal)];
+        return vec![entri(
+            teks,
+            &kalimat,
+            nomor.first().copied(),
+            tanggal,
+            dikenal,
+        )];
     }
     nomor
         .into_iter()
         .map(|n| {
-            let lingkup: Vec<&str> = kalimat.iter().copied().filter(|k| k.contains(n)).collect();
-            entri(teks, &lingkup, Some(n), tanggal)
+            // Kalimat tanpa nomor yang membatalkan berlaku untuk semuanya.
+            let lingkup: Vec<&str> = kalimat
+                .iter()
+                .copied()
+                .filter(|k| {
+                    let di_kalimat = nomor_pesanan(k, dikenal);
+                    di_kalimat.contains(&n) || (di_kalimat.is_empty() && membatalkan(k))
+                })
+                .collect();
+            entri(teks, &lingkup, Some(n), tanggal, dikenal)
         })
         .collect()
 }

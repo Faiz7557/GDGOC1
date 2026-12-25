@@ -168,6 +168,7 @@ fn isi_dari(putusan: Putusan) -> Isi {
                     Butuh::PilihanLewatTenggat => "pilihan_lewat_tenggat",
                     Butuh::CekLaporan => "cek_laporan",
                     Butuh::BuktiPlatform => "bukti_platform",
+                    Butuh::LaporanPencairan => "laporan_pencairan",
                 }
                 .into(),
             ),
@@ -238,6 +239,18 @@ pub async fn pindah(
     isi.status = ke.nama().into();
     isi.butuh = isi.butuh.filter(|_| ke == Status::Ditahan);
     isi.alasan = isi.alasan.filter(|_| ke == Status::TidakDitagih);
+    // Sama dengan CHECK di tabel kasus; tanpa ini jadi 500.
+    use Status::*;
+    let lengkap = match ke {
+        Ditahan => isi.butuh.is_some(),
+        TidakDitagih => isi.alasan.is_some(),
+        Menunggu => isi.janji_sampai.is_some(),
+        Siap | Disetujui | Terkirim => isi.nominal.is_some_and(|n| n > 0) && isi.jalur.is_some(),
+        _ => true,
+    };
+    if !lengkap {
+        return Err(Galat::StatusTidakSah);
+    }
     terapkan(tx, ruang.id, kasus_id, dari, &isi, pelaku, sebab).await
 }
 
@@ -294,6 +307,18 @@ fn balasan(k: &Konteks) -> Option<(JenisKeputusan, NaiveDate, Option<NaiveDate>)
         .then_some((satu.jenis, satu.tanggal, satu.janji_sampai))
 }
 
+/// Platform sudah bersuara sesudah dikirim, meski artinya belum pasti.
+fn dijawab(data: &DataPesanan, dikirim: NaiveDate) -> bool {
+    use JenisKeputusan::*;
+    data.keputusan.iter().any(|p| {
+        p.tanggal >= dikirim
+            && matches!(
+                p.jenis,
+                KeberatanDisetujui | KeberatanDitolak | MintaBukti | TidakJelas
+            )
+    })
+}
+
 /// Satu baris tabel TRD 6.7: keadaan berikutnya, atau `None` bila kasus tidak berubah.
 fn berikut(kini: &Isi, k: &Konteks) -> Result<Option<(Isi, &'static str)>, Galat> {
     use Status::*;
@@ -339,7 +364,9 @@ fn berikut(kini: &Isi, k: &Konteks) -> Result<Option<(Isi, &'static str)>, Galat
             }
             _ => k
                 .kiriman
-                .filter(|&(_, batas)| status == Terkirim && k.hari_ini > batas)
+                .filter(|&(dikirim, batas)| {
+                    status == Terkirim && k.hari_ini > batas && !dijawab(k.data, dikirim)
+                })
                 .map(|_| (dengan(TanpaJawaban), "lewat batas tanggapan")),
         },
         Dijanjikan => kini
@@ -471,10 +498,11 @@ async fn baca_pesan(tx: &mut PgConnection, ruang_id: Uuid) -> Result<(), Galat> 
     if pesan.is_empty() {
         return Ok(());
     }
+    let dikenal = db::kasus::nomor_ruang(tx, ruang_id).await?;
     let mut entri = Vec::new();
     for (id, teks, tanggal) in &pesan {
         entri.extend(
-            baca_aturan(teks, *tanggal)
+            baca_aturan(teks, *tanggal, &dikenal)
                 .into_iter()
                 .map(|e| (*id, *tanggal, e)),
         );

@@ -38,12 +38,14 @@ pub async fn unggah(
     let berkas = db::laporan::baca(&isi).await?;
 
     let mut tx = k.db.begin().await?;
-    db::laporan::kunci(&mut tx, ruang.id).await?;
+    let hari_ini = db::laporan::kunci(&mut tx, ruang.id).await?.1;
+    let ruang = Ruang { hari_ini, ..ruang };
     let r = db::laporan::simpan(&mut tx, ruang.id, &nama, berkas).await?;
     sqlx::query("UPDATE ruang SET mode = 'sendiri' WHERE id = $1 AND mode = 'kosong'")
         .bind(ruang.id)
         .execute(&mut *tx)
         .await?;
+    kasus::segarkan(&mut tx, &k.otak, &ruang).await?;
     tx.commit().await?;
     Ok(Json(json!({
         "id": r.id.to_string(),
@@ -66,8 +68,10 @@ pub async fn hapus(
 ) -> Result<Json<Value>, Galat> {
     let id = Uuid::parse_str(&id).map_err(|_| Galat::TidakAda)?;
     let mut tx = k.db.begin().await?;
-    db::laporan::kunci(&mut tx, ruang.id).await?;
+    let hari_ini = db::laporan::kunci(&mut tx, ruang.id).await?.1;
+    let ruang = Ruang { hari_ini, ..ruang };
     let tumpang = db::laporan::hapus(&mut tx, ruang.id, id).await?;
+    kasus::segarkan(&mut tx, &k.otak, &ruang).await?;
     tx.commit().await?;
     let peringatan: Vec<Value> = (!tumpang.is_empty())
         .then(|| {
@@ -91,7 +95,7 @@ pub async fn lihat(State(k): State<Keadaan>, ruang: Ruang) -> Result<Json<Value>
 pub async fn contoh(State(k): State<Keadaan>, ruang: Ruang) -> Result<Json<Value>, Galat> {
     let mut tx = k.db.begin().await?;
     // Diperiksa di bawah kunci: unggahan yang berjalan bersamaan tidak boleh ikut terhapus (R15).
-    if db::laporan::kunci(&mut tx, ruang.id).await? == "sendiri" {
+    if db::laporan::kunci(&mut tx, ruang.id).await?.0 == "sendiri" {
         return Err(Galat::RuangBerisiData);
     }
     simulasi::isi_toko_contoh(&mut tx, ruang.id).await?;
