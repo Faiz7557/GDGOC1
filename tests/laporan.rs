@@ -558,6 +558,28 @@ fn kolom_asing_angka_rusak_tetap_diperingatkan() {
 }
 
 #[test]
+fn tahun_tanggal_di_luar_rentang_ditolak() {
+    for sel in [
+        T("1999-12-31"),
+        T("2101-01-01"),
+        T("262000-01-01"),
+        A(2_958_465.0),
+    ] {
+        let mut b = pesanan(T("SIM-0001"), 9000.0, 10000.0, -1000.0);
+        b[2] = sel;
+        let p = satu_sheet(vec![judul(), b]);
+        assert_eq!(p.pesanan[0].dibuat, None);
+        assert_eq!(kode(&p), ["tanggal_salah"]);
+    }
+    let mut b = pesanan(T("SIM-0001"), 9000.0, 10000.0, -1000.0);
+    b[2] = T("2100-12-31");
+    b[3] = T("2000-01-01");
+    let p = satu_sheet(vec![judul(), b]);
+    assert_eq!(p.pesanan[0].dibuat, tgl("2100-12-31"));
+    assert!(p.peringatan.is_empty());
+}
+
+#[test]
 fn kolom_tanggal_hilang_diperingatkan() {
     let p = satu_sheet(vec![
         vec![T("No. Pesanan"), T("Total Penghasilan"), T("Harga Produk")],

@@ -1,6 +1,6 @@
 use crate::uang::{Rupiah, UangSalah};
 use calamine::{DataRef, ExcelDateTime, ExcelDateTimeType, Reader, Xlsx};
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Cursor;
 
@@ -337,7 +337,11 @@ fn tanggal(sel: Option<&Sel>) -> Result<Option<NaiveDate>, ()> {
             NaiveDate::parse_from_str(awal, "%Y-%m-%d").ok()
         }
     };
-    hasil.map(Some).ok_or(())
+    // Di luar rentang ini pasti salah ketik, dan hitungan tenggat tidak boleh meluap.
+    hasil
+        .filter(|t| (2000..=2100).contains(&t.year()))
+        .map(Some)
+        .ok_or(())
 }
 
 fn baca_tanggal(
