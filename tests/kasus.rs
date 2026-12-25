@@ -7,7 +7,7 @@ use axum::{Router, body::Body, http::Request};
 use bersama::{keadaan, minta_lengkap};
 use penagih_hak::{
     Keadaan,
-    agen::{Otak, baca::baca_aturan},
+    agen::baca::baca_aturan,
     aplikasi,
     aturan::{Jenis, JenisKeputusan, dugaan},
     db,
@@ -709,7 +709,7 @@ async fn laporan_dihapus_tidak_menyisakan_tagihan(db: PgPool) {
 #[sqlx::test]
 async fn mode_ai_menunggu_agen(db: PgPool) {
     let app = aplikasi(Keadaan {
-        otak: Otak::Luna,
+        otak: bersama::otak_rekaman(),
         ..keadaan(db.clone())
     });
     let cookie = ruang_baru(&app).await;

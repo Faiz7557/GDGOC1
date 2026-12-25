@@ -10,6 +10,7 @@ pub mod rute;
 pub mod simulasi;
 pub mod uang;
 
+use agen::luna::{self, Luna};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Request, State},
@@ -25,7 +26,7 @@ use rute::{
 };
 use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 #[derive(Clone)]
 pub struct Keadaan {
@@ -33,7 +34,7 @@ pub struct Keadaan {
     pub cron_secret: String,
     pub di_vercel: bool,
     pub batas_ruang: BatasRuang,
-    pub otak: agen::Otak,
+    pub otak: Arc<agen::Otak>,
 }
 
 pub fn aplikasi(k: Keadaan) -> Router {
@@ -82,20 +83,18 @@ pub async fn keadaan_dari_env() -> Result<Keadaan, Galat> {
         cron_secret: std::env::var("CRON_SECRET").unwrap_or_default(),
         di_vercel: std::env::var_os("VERCEL").is_some(),
         batas_ruang: BatasRuang::default(),
-        otak: otak_dari_env(),
+        otak: Arc::new(otak_dari_env()),
     })
 }
 
 fn otak_dari_env() -> agen::Otak {
-    let mati = std::env::var("AI_AKTIF").is_ok_and(|v| v == "0")
-        || std::env::var("OPENAI_API_KEY")
-            .unwrap_or_default()
-            .is_empty();
-    if mati {
-        agen::Otak::Mati
-    } else {
-        agen::Otak::Luna
+    let kunci = std::env::var("OPENAI_API_KEY").unwrap_or_default();
+    if std::env::var("AI_AKTIF").is_ok_and(|v| v == "0") || kunci.is_empty() {
+        return agen::Otak::Mati;
     }
+    let model = std::env::var("MODEL_AI").unwrap_or_else(|_| luna::MODEL.into());
+    Luna::baru(luna::URL, &kunci, &model, luna::BATAS_WAKTU)
+        .map_or(agen::Otak::Mati, agen::Otak::Luna)
 }
 
 async fn sehat(State(k): State<Keadaan>) -> Result<Json<Value>, Galat> {

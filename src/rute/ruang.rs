@@ -1,4 +1,4 @@
-use crate::{Keadaan, db, galat::Galat, kalender::hari_ini_wib, kasus};
+use crate::{Keadaan, agen::anggaran, db, galat::Galat, kalender::hari_ini_wib, kasus};
 use axum::{
     Json,
     extract::{FromRequestParts, State},
@@ -205,5 +205,6 @@ pub async fn bersih(State(k): State<Keadaan>, header: HeaderMap) -> Result<Json<
         return Err(Galat::TidakAda);
     }
     let dihapus = db::ruang::bersihkan(&k.db).await?;
+    anggaran::lepas_tertinggal(&k.db).await?;
     Ok(Json(json!({ "dihapus": dihapus })))
 }

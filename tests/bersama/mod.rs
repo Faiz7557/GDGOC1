@@ -2,9 +2,13 @@
 #![allow(dead_code)]
 
 use axum::{Router, body::Body, http::HeaderMap, http::Request};
-use penagih_hak::Keadaan;
+use penagih_hak::{
+    Keadaan,
+    agen::{Otak, Rekaman},
+};
 use serde_json::Value;
 use sqlx::PgPool;
+use std::sync::Arc;
 use tower::ServiceExt;
 
 pub const RAHASIA: &str = "rahasia-uji";
@@ -17,6 +21,11 @@ pub fn keadaan(db: PgPool) -> Keadaan {
         batas_ruang: Default::default(),
         otak: Default::default(),
     }
+}
+
+/// AI menyala tanpa jaringan.
+pub fn otak_rekaman() -> Arc<Otak> {
+    Arc::new(Otak::Rekaman(Rekaman::default()))
 }
 
 pub async fn minta(app: Router, metode: &str, rute: &str) -> (u16, Value) {
