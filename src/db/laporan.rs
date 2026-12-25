@@ -493,6 +493,13 @@ pub async fn daftar(tx: &mut PgConnection, ruang_id: Uuid) -> Result<Value, Gala
     let pesan: String = sqlx::query_scalar(
         "SELECT coalesce(json_agg(x ORDER BY x.tanggal, x.dibuat), '[]')::text FROM (
            SELECT id, asal, teks, tanggal, dibenarkan, dibuat,
+             dibaca_pada IS NOT NULL AS dibaca,
+             (SELECT coalesce(json_agg(json_build_object('id', k.id,
+                  'nomor_pesanan', k.nomor_pesanan, 'jenis', k.jenis, 'nominal', k.nominal,
+                  'janji_sampai', k.janji_sampai, 'kutipan', k.kutipan,
+                  'dibaca_oleh', k.dibaca_oleh) ORDER BY k.nomor_pesanan), '[]')
+                FROM keputusan k WHERE k.ruang_id = $1 AND k.dokumen_id = d.id AND k.aktif
+             ) AS keputusan,
              EXISTS (SELECT 1 FROM keputusan k WHERE k.ruang_id = $1 AND k.dokumen_id = d.id
                AND k.aktif AND k.nomor_pesanan = '?') AS tanpa_nomor
            FROM dokumen d WHERE ruang_id = $1) x",

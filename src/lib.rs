@@ -7,6 +7,7 @@ pub mod kalender;
 pub mod kasus;
 pub mod laporan;
 pub mod rute;
+pub mod samar;
 pub mod simulasi;
 pub mod uang;
 
@@ -48,6 +49,13 @@ pub fn aplikasi(k: Keadaan) -> Router {
         )
         .route("/api/laporan/{id}", delete(data::hapus))
         .route("/api/data", get(data::lihat))
+        .route("/api/pesan", post(data::pesan))
+        .route(
+            "/api/pesan/gambar",
+            post(data::gambar).layer(DefaultBodyLimit::max(rute_kasus::MAKS_BADAN_FOTO)),
+        )
+        .route("/api/pesan/{id}/benarkan", post(data::benarkan))
+        .route("/api/keputusan/{id}/koreksi", post(data::koreksi))
         .route("/api/kasus/{id}", get(rute_kasus::lihat))
         .route("/api/kasus/{id}/jawab", post(rute_kasus::jawab))
         .route(

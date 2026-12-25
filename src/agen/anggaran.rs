@@ -10,6 +10,9 @@ use uuid::Uuid;
 
 /// US$0,10 per ruang, dalam nanodolar.
 const BATAS_RUANG: i64 = 100_000_000;
+// R32: gambar ditagih per petak. Detail "high" paling banyak 2.500 petak x 1,2 menurut
+// dokumentasi OpenAI untuk gpt-6-astra dan gpt-5.6-luna; belum terverifikasi untuk gpt-6-luna.
+const TOKEN_GAMBAR: i64 = 3_000;
 
 pub async fn panggil_berbayar(
     db: &PgPool,
@@ -37,8 +40,15 @@ pub(super) async fn jalankan(
         Otak::Rekaman(_) => luna::MODEL,
     };
     let badan = luna::badan(model, m);
+    let gambar = m
+        .item
+        .iter()
+        .flat_map(|i| i["content"].as_array().into_iter().flatten())
+        .filter(|c| c["type"] == "input_image")
+        .count() as i64;
+    let byte = (badan.to_string().len() - luna::byte_gambar(&badan)) as i64;
     let besar =
-        (badan.to_string().len() as i64 + 2) / 3 * 125 + i64::from(m.tujuan.maks_keluaran()) * 500;
+        ((byte + 2) / 3 + gambar * TOKEN_GAMBAR) * 125 + i64::from(m.tujuan.maks_keluaran()) * 500;
     let mut percobaan = 1;
     loop {
         if let Some((db, ruang)) = buku {

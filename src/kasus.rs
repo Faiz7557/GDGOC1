@@ -508,7 +508,7 @@ async fn baca_pesan(tx: &mut PgConnection, ruang_id: Uuid) -> Result<(), Galat> 
         );
     }
     let dibaca: Vec<Uuid> = pesan.iter().map(|p| p.0).collect();
-    db::kasus::simpan_keputusan(tx, ruang_id, &entri, &dibaca).await
+    db::kasus::simpan_keputusan(tx, ruang_id, &entri, &dibaca, "aturan").await
 }
 
 /// Yang dijalankan setiap ada data atau jawaban baru dan setiap `GET /ruang` (R4).

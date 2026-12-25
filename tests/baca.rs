@@ -1,0 +1,591 @@
+mod bersama;
+
+use axum::{Router, body::Body, http::Request};
+use bersama::{keadaan, minta_lengkap};
+use penagih_hak::{
+    Keadaan,
+    agen::{
+        Keluaran, Otak, Rekaman,
+        baca::{Entri, baca_aturan, baca_semua, periksa_entri},
+    },
+    aplikasi,
+    aturan::JenisKeputusan::{self, *},
+    rute::ruang::{Mode, Ruang},
+    samar::samar,
+    uang::Rupiah,
+};
+use serde_json::{Value, json};
+use sqlx::{AssertSqlSafe, PgPool};
+use std::sync::Arc;
+use tower::ServiceExt;
+
+const HOST: (&str, &str) = ("host", "app.test");
+const ASAL: (&str, &str) = ("origin", "https://app.test");
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n-uji";
+
+fn tgl(t: &str) -> chrono::NaiveDate {
+    t.parse().unwrap()
+}
+
+fn entri(nomor: Option<&str>, jenis: JenisKeputusan, kutipan: &str) -> Entri {
+    Entri {
+        nomor_pesanan: nomor.map(str::to_string),
+        jenis,
+        nominal: None,
+        janji_hari_kerja: None,
+        janji_sampai: None,
+        kutipan: kutipan.into(),
+    }
+}
+
+fn periksa(teks: &str, e: Entri) -> Entri {
+    periksa_entri(teks, tgl("2026-12-22"), e)
+}
+
+#[test]
+fn kutipan_karangan_jadi_tidak_jelas() {
+    let teks = "Banding SIM-1001 sedang kami proses.";
+    for kutipan in ["Banding SIM-1001 disetujui.", ""] {
+        let e = periksa(teks, entri(Some("SIM-1001"), BandingDisetujui, kutipan));
+        assert_eq!((e.jenis, e.kutipan.as_str()), (TidakJelas, teks));
+    }
+    // Spasi dan baris baru dirapikan dulu.
+    let e = entri(
+        Some("SIM-1001"),
+        BandingDisetujui,
+        "Banding SIM-1001 disetujui.",
+    );
+    let e = periksa("Banding  SIM-1001\ndisetujui.", e);
+    assert_eq!(e.jenis, BandingDisetujui);
+    // Nomor harus tertulis utuh.
+    for nomor in [Some("SIM-100"), Some("SIM-9999"), None] {
+        let teks = "Banding SIM-1001 disetujui.";
+        let e = periksa(teks, entri(nomor, BandingDisetujui, teks));
+        assert_eq!((e.jenis, e.nomor_pesanan), (TidakJelas, None), "{nomor:?}");
+    }
+}
+
+#[test]
+fn nominal_yang_tidak_tertulis_dibuang() {
+    let teks = "Klaim SIM-1002 disetujui.";
+    let mut e = entri(Some("SIM-1002"), KlaimDisetujui, teks);
+    e.nominal = Some(Rupiah(500_000));
+    let e = periksa(teks, e);
+    assert_eq!((e.jenis, e.nominal), (TidakJelas, None));
+    let teks = "Klaim SIM-1002 disetujui sebesar Rp500.000.";
+    let mut e = entri(Some("SIM-1002"), KlaimDisetujui, teks);
+    e.nominal = Some(Rupiah(500_000));
+    let e = periksa(teks, e);
+    assert_eq!(
+        (e.jenis, e.nominal),
+        (KlaimDisetujui, Some(Rupiah(500_000)))
+    );
+}
+
+#[test]
+fn arti_berlawanan_dengan_kutipan_ditolak() {
+    for (teks, kutipan, jenis) in [
+        (
+            "Mohon maaf, banding Anda untuk SIM-1001 ditolak.",
+            "",
+            BandingDisetujui,
+        ),
+        ("Banding SIM-1001 disetujui.", "", BandingDitolak),
+        ("Banding SIM-1001 tidak disetujui.", "", BandingDisetujui),
+        ("Banding SIM-1001 belum disetujui.", "", BandingDitolak),
+        (
+            "Jika bukti lengkap, banding SIM-1001 disetujui.",
+            "banding SIM-1001 disetujui.",
+            BandingDisetujui,
+        ),
+        ("Banding SIM-1001 akan disetujui.", "", BandingDisetujui),
+        (
+            "Banding SIM-1001 disetujui dengan syarat.",
+            "",
+            BandingDisetujui,
+        ),
+        ("Apakah banding SIM-1001 disetujui?", "", BandingDisetujui),
+        (
+            "Banding SIM-1001 disetujui. Keputusan itu kami batalkan.",
+            "Banding SIM-1001 disetujui.",
+            BandingDisetujui,
+        ),
+        (
+            "Banding SIM-1001 disetujui. Setelah diulang, banding ditolak.",
+            "Banding SIM-1001 disetujui.",
+            BandingDisetujui,
+        ),
+        (
+            "Banding pembeli untuk SIM-1001 disetujui.",
+            "",
+            BandingDisetujui,
+        ),
+        (
+            "Klaim dari pembeli untuk SIM-1001 disetujui.",
+            "",
+            KlaimDisetujui,
+        ),
+        ("Klaim pembeli SIM-1001 ditolak.", "", KlaimDitolak),
+        (
+            "Untuk SIM-1001 kami memutuskan berpihak kepada pembeli.",
+            "",
+            BandingDisetujui,
+        ),
+    ] {
+        let kutipan = if kutipan.is_empty() { teks } else { kutipan };
+        let e = periksa(teks, entri(Some("SIM-1001"), jenis, kutipan));
+        assert_eq!(e.jenis, TidakJelas, "{teks} {jenis:?}");
+    }
+    // AI boleh lebih pintar daripada pola kata.
+    let teks = "Kabar baik! Untuk kasus SIM-1008 kami berpihak kepada toko Anda.";
+    let e = periksa(teks, entri(Some("SIM-1008"), BandingDisetujui, teks));
+    assert_eq!(e.jenis, BandingDisetujui);
+    let teks = "Keberatan SIM-1001 ditolak.";
+    let e = periksa(teks, entri(Some("SIM-1001"), KeberatanDitolak, teks));
+    assert_eq!(e.jenis, KeberatanDitolak);
+    // Pembatalan untuk pesanan lain tidak ikut.
+    let teks = "Banding SIM-1001 disetujui. Banding SIM-1005 ditolak.";
+    let e = entri(
+        Some("SIM-1001"),
+        BandingDisetujui,
+        "Banding SIM-1001 disetujui.",
+    );
+    assert_eq!(periksa(teks, e).jenis, BandingDisetujui);
+}
+
+#[test]
+fn klaim_pembeli_ditolak_bukan_penolakan() {
+    let teks = "Banding Anda untuk SIM-1001 disetujui. Klaim pembeli ditolak dan ongkir retur \
+                tidak dibebankan kepada Penjual.";
+    for kutipan in [teks, "Klaim pembeli ditolak"] {
+        let e = periksa(teks, entri(Some("SIM-1001"), BandingDisetujui, kutipan));
+        assert_eq!(e.jenis, BandingDisetujui, "{kutipan}");
+    }
+    let e = baca_aturan(teks, tgl("2026-12-15"), &Default::default());
+    assert_eq!(e[0].jenis, BandingDisetujui);
+}
+
+#[test]
+fn rentang_hari_dibaca_batas_atas() {
+    let teks = "Klaim SIM-1015 disetujui. Dana masuk dalam 3-7 hari kerja.";
+    for n in [3, 7] {
+        let mut e = entri(
+            Some("SIM-1015"),
+            KlaimDisetujui,
+            "Klaim SIM-1015 disetujui.",
+        );
+        e.janji_hari_kerja = Some(n);
+        let e = periksa(teks, e);
+        assert_eq!(e.janji_hari_kerja, Some(7));
+        assert_eq!(e.janji_sampai, Some(tgl("2027-01-06")));
+    }
+    for n in [0, 61] {
+        let mut e = entri(
+            Some("SIM-1015"),
+            KlaimDisetujui,
+            "Klaim SIM-1015 disetujui.",
+        );
+        e.janji_hari_kerja = Some(n);
+        let e = periksa(teks, e);
+        assert_eq!((e.jenis, e.janji_sampai), (TidakJelas, None), "{n}");
+    }
+}
+
+#[test]
+fn samarkan_telepon_dan_email() {
+    for (masuk, keluar) in [
+        ("Hubungi 0812-3456-7890.", "Hubungi [telepon]."),
+        ("WA +62 812 3456 7890, ya", "WA [telepon], ya"),
+        ("(+62)81234567890", "([telepon]"),
+        (
+            "HP.081234567890 dan 6281234567890",
+            "HP.[telepon] dan [telepon]",
+        ),
+        ("email a@b.co.", "email [email]."),
+        ("budi.s+toko@mail.example.com; é@x", "[email]; é@x"),
+    ] {
+        assert_eq!(samar(masuk), keluar);
+    }
+    for utuh in [
+        "Pesanan SIM-081234567890 dan 241215ABCDEF",
+        "No. Pesanan 081234567890 disetujui",
+        "Resi: 0812345678901",
+        "Resi JX0812345678 atau 0812345678ID",
+        "Rp628.000.000.000 dan Rp 6281234567890",
+        "Nomor 2612081234567, tanggal 08-12-2026",
+    ] {
+        assert_eq!(samar(utuh), utuh);
+    }
+}
+
+async fn ruang_baru(app: &Router) -> String {
+    let (kode, header, _) = minta_lengkap(app.clone(), "GET", "/api/ruang", &[], "").await;
+    assert_eq!(kode, 200);
+    let cookie = header["set-cookie"].to_str().unwrap();
+    cookie.split(';').next().unwrap().to_string()
+}
+
+async fn kirim(app: &Router, cookie: &str, metode: &str, rute: &str, badan: &str) -> (u16, Value) {
+    let header = [HOST, ASAL, ("cookie", cookie)];
+    let (kode, _, badan) = minta_lengkap(app.clone(), metode, rute, &header, badan).await;
+    (kode, badan)
+}
+
+/// Toko contoh di mode tanpa AI.
+async fn contoh(db: &PgPool) -> (Router, String) {
+    let app = aplikasi(keadaan(db.clone()));
+    let cookie = ruang_baru(&app).await;
+    let (kode, badan) = kirim(&app, &cookie, "POST", "/api/ruang/contoh", "").await;
+    assert_eq!(kode, 200, "{badan}");
+    (app, cookie)
+}
+
+fn balasan(teks: &str) -> Keluaran {
+    Keluaran {
+        teks: Some(teks.into()),
+        ..Default::default()
+    }
+}
+
+fn app_ai(db: &PgPool, balas: Vec<Keluaran>) -> (Router, Rekaman) {
+    let rekaman = Rekaman::new(balas);
+    let k = Keadaan {
+        otak: Arc::new(Otak::Rekaman(rekaman.clone())),
+        ..keadaan(db.clone())
+    };
+    (aplikasi(k), rekaman)
+}
+
+async fn pesan(app: &Router, cookie: &str, teks: &str) -> String {
+    let badan = json!({ "teks": teks, "tanggal": "2026-12-24" }).to_string();
+    let (kode, badan) = kirim(app, cookie, "POST", "/api/pesan", &badan).await;
+    assert_eq!(kode, 200, "{badan}");
+    badan["id"].as_str().unwrap().to_string()
+}
+
+async fn data_pesan(app: &Router, cookie: &str, id: &str) -> Value {
+    let (kode, data) = kirim(app, cookie, "GET", "/api/data", "").await;
+    assert_eq!(kode, 200, "{data}");
+    let semua = data["pesan"].as_array().unwrap();
+    semua.iter().find(|p| p["id"] == id).unwrap().clone()
+}
+
+async fn status(app: &Router, cookie: &str, nomor: &str) -> String {
+    let (_, r) = kirim(app, cookie, "GET", "/api/ruang", "").await;
+    let kasus = r["kasus"].as_array().unwrap();
+    let k = kasus.iter().find(|k| k["nomor_pesanan"] == nomor).unwrap();
+    format!("{} {}", k["status"], k["butuh"]).replace('"', "")
+}
+
+async fn koreksi(app: &Router, cookie: &str, id: &Value, badan: Value) -> (u16, Value) {
+    let rute = format!("/api/keputusan/{}/koreksi", id.as_str().unwrap());
+    kirim(app, cookie, "POST", &rute, &badan.to_string()).await
+}
+
+async fn angka(db: &PgPool, sql: &str) -> i64 {
+    sqlx::query_scalar(AssertSqlSafe(sql.to_string()))
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
+async fn jalankan(db: &PgPool, sql: &str) {
+    sqlx::query(AssertSqlSafe(sql.to_string()))
+        .execute(db)
+        .await
+        .unwrap();
+}
+
+async fn ruang(db: &PgPool) -> Ruang {
+    Ruang {
+        id: sqlx::query_scalar("SELECT id FROM ruang")
+            .fetch_one(db)
+            .await
+            .unwrap(),
+        mode: Mode::Contoh,
+        hari_ini: tgl("2026-12-28"),
+    }
+}
+
+#[sqlx::test]
+async fn pesan_tanpa_nomor_bertanya(db: PgPool) {
+    let (app, cookie) = contoh(&db).await;
+    let sebelum = kirim(&app, &cookie, "GET", "/api/ruang", "").await.1;
+    let id = pesan(&app, &cookie, "Banding Anda disetujui.").await;
+    let p = data_pesan(&app, &cookie, &id).await;
+    assert_eq!(p["dibaca"], true, "{p}");
+    assert_eq!(p["keputusan"][0]["nomor_pesanan"], "?");
+    assert_eq!(p["keputusan"][0]["jenis"], "tidak_jelas");
+    let sesudah = kirim(&app, &cookie, "GET", "/api/ruang", "").await.1;
+    assert_eq!(sebelum["kasus"], sesudah["kasus"]);
+
+    let k = &p["keputusan"][0]["id"];
+    for badan in [
+        json!({ "jenis": "banding_disetujui" }),
+        json!({ "jenis": "banding_disetujui", "nomor_pesanan": "SIM-9999" }),
+        json!({ "jenis": "setuju", "nomor_pesanan": "SIM-1010" }),
+        json!({ "jenis": "banding_disetujui", "nomor_pesanan": "SIM-1010", "nominal": 0 }),
+        json!({ "jenis": "banding_disetujui", "lain": 1 }),
+    ] {
+        assert_eq!(
+            koreksi(&app, &cookie, k, badan.clone()).await.0,
+            400,
+            "{badan}"
+        );
+    }
+    let pilih = json!({ "jenis": "banding_disetujui", "nomor_pesanan": "SIM-1010" });
+    let lain = ruang_baru(&app).await;
+    assert_eq!(koreksi(&app, &lain, k, pilih.clone()).await.0, 404);
+    let benarkan = format!("/api/pesan/{id}/benarkan");
+    let badan = r#"{"teks":"x"}"#;
+    assert_eq!(kirim(&app, &lain, "POST", &benarkan, badan).await.0, 404);
+    // Sudah dibenarkan: teksnya tidak bisa diganti lagi.
+    assert_eq!(kirim(&app, &cookie, "POST", &benarkan, badan).await.0, 409);
+
+    assert_eq!(koreksi(&app, &cookie, k, pilih.clone()).await.0, 200);
+    assert_eq!(status(&app, &cookie, "SIM-1010").await, "siap null");
+    // Baris yang sudah mati tidak bisa dikoreksi lagi.
+    assert_eq!(koreksi(&app, &cookie, k, pilih).await.0, 409);
+}
+
+#[sqlx::test]
+async fn satu_tempelan_dua_pesanan(db: PgPool) {
+    let (app, cookie) = contoh(&db).await;
+    let teks = "Banding Anda untuk SIM-1001 disetujui. Banding Anda untuk SIM-1005 ditolak.";
+    let id = pesan(&app, &cookie, teks).await;
+    let p = data_pesan(&app, &cookie, &id).await;
+    let k = p["keputusan"].as_array().unwrap();
+    assert_eq!(k.len(), 2, "{p}");
+
+    let (ai, rekaman) = app_ai(&db, vec![]);
+    let id = pesan(&ai, &cookie, teks).await;
+    // Mode AI: hanya disimpan.
+    assert_eq!(data_pesan(&ai, &cookie, &id).await["dibaca"], false);
+    assert!(rekaman.diterima().is_empty());
+    let entri = |n: &str, j: &str, k: &str| {
+        json!({ "nomor_pesanan": n, "jenis": j, "nominal": null,
+        "janji_hari_kerja": null, "kutipan": k })
+    };
+    let jawab = json!({ "entri": [
+        entri("SIM-1001", "banding_disetujui", "Banding Anda untuk SIM-1001 disetujui."),
+        entri("SIM-1005", "banding_ditolak", "Banding Anda untuk SIM-1005 ditolak."),
+        entri("SIM-1005", "banding_disetujui", "Banding Anda untuk SIM-1005 ditolak."),
+    ] });
+    let rekaman = Rekaman::new([balasan(&jawab.to_string())]);
+    let otak = Otak::Rekaman(rekaman.clone());
+    let hasil = baca_semua(&db, &ruang(&db).await, &otak).await.unwrap();
+    let mut arti: Vec<_> = hasil
+        .iter()
+        .map(|k| {
+            (
+                k.nomor_pesanan.as_str(),
+                k.jenis.as_str(),
+                k.dibaca_oleh.as_str(),
+            )
+        })
+        .collect();
+    arti.sort();
+    assert_eq!(
+        arti,
+        [
+            ("SIM-1001", "banding_disetujui", "ai"),
+            ("SIM-1005", "tidak_jelas", "ai")
+        ]
+    );
+    assert_eq!(hasil[0].dokumen_id.to_string(), id);
+    let dikirim = rekaman.diterima()[0][0]["content"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(dikirim, format!("<pesan>\n{teks}\n</pesan>"));
+}
+
+#[sqlx::test]
+async fn koreksi_penjual_menang(db: PgPool) {
+    let (app, cookie) = contoh(&db).await;
+    assert_eq!(
+        status(&app, &cookie, "SIM-1008").await,
+        "ditahan arti_pesan"
+    );
+    let id: uuid::Uuid =
+        sqlx::query_scalar("SELECT id FROM keputusan WHERE nomor_pesanan = 'SIM-1008'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    let badan = json!({ "jenis": "banding_disetujui" });
+    let (kode, hasil) = koreksi(&app, &cookie, &json!(id.to_string()), badan).await;
+    assert_eq!(kode, 200, "{hasil}");
+    let lama = "SELECT count(*) FROM keputusan WHERE nomor_pesanan = 'SIM-1008' AND NOT aktif";
+    assert_eq!(angka(&db, lama).await, 1);
+    let baru = "SELECT count(*) FROM keputusan WHERE nomor_pesanan = 'SIM-1008' AND aktif
+                AND dibaca_oleh = 'penjual' AND jenis = 'banding_disetujui'";
+    assert_eq!(angka(&db, baru).await, 1);
+    let kasus = "SELECT count(*) FROM kasus k JOIN pesanan p ON p.id = k.pesanan_id
+                 WHERE p.nomor = 'SIM-1008' AND k.status = 'siap'";
+    assert_eq!(angka(&db, kasus).await, 1);
+    // Pembacaan ulang tidak menimpanya.
+    jalankan(&db, "UPDATE dokumen SET dibaca_pada = NULL").await;
+    baca_semua(&db, &ruang(&db).await, &Otak::Mati)
+        .await
+        .unwrap();
+    assert_eq!(angka(&db, baru).await, 1);
+}
+
+async fn unggah_gambar(app: &Router, cookie: &str, isi: &[u8]) -> (u16, Value) {
+    let mut badan = b"--BATAS\r\nContent-Disposition: form-data; name=\"tanggal\"\r\n\r\n\
+                      2026-12-24\r\n--BATAS\r\nContent-Disposition: form-data; name=\"berkas\"; \
+                      filename=\"a.jpg\"\r\n\r\n"
+        .to_vec();
+    badan.extend_from_slice(isi);
+    badan.extend_from_slice(b"\r\n--BATAS--\r\n");
+    let permintaan = Request::builder()
+        .method("POST")
+        .uri("/api/pesan/gambar")
+        .header(HOST.0, HOST.1)
+        .header(ASAL.0, ASAL.1)
+        .header("cookie", cookie)
+        .header("content-type", "multipart/form-data; boundary=BATAS")
+        .body(Body::from(badan))
+        .unwrap();
+    let balasan = app.clone().oneshot(permintaan).await.unwrap();
+    let kode = balasan.status().as_u16();
+    let badan = axum::body::to_bytes(balasan.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (kode, serde_json::from_slice(&badan).unwrap_or(Value::Null))
+}
+
+#[sqlx::test]
+async fn gambar_tanpa_pembenaran_bukan_bukti(db: PgPool) {
+    let (app, cookie) = contoh(&db).await;
+    let (kode, galat) = unggah_gambar(&app, &cookie, PNG).await;
+    assert_eq!(kode, 400, "{galat}");
+    assert!(
+        galat["pesan"].as_str().unwrap().contains("tempel"),
+        "{galat}"
+    );
+
+    let teks = "Banding Anda untuk SIM-1010 disetujui. Info: 081234567890";
+    let (ai, rekaman) = app_ai(&db, vec![balasan(teks)]);
+    assert_eq!(unggah_gambar(&ai, &cookie, b"GIF89a").await.0, 400);
+    let mut besar = PNG.to_vec();
+    besar.resize(1024 * 1024 + 1, 0);
+    assert_eq!(unggah_gambar(&ai, &cookie, &besar).await.0, 413);
+    // R32: sisa jatah US$0,01 cukup walau base64-nya 1,4 juta byte.
+    jalankan(&db, "UPDATE ruang SET ai_nusd = 90000000").await;
+    besar.pop();
+    let (kode, hasil) = unggah_gambar(&ai, &cookie, &besar).await;
+    assert_eq!(kode, 200, "{hasil}");
+    let bersih = "Banding Anda untuk SIM-1010 disetujui. Info: [telepon]";
+    assert_eq!(hasil["teks"], bersih);
+    assert_eq!(rekaman.diterima().len(), 1);
+    let id = hasil["id"].as_str().unwrap();
+
+    baca_semua(&db, &ruang(&db).await, &Otak::Mati)
+        .await
+        .unwrap();
+    let p = data_pesan(&app, &cookie, id).await;
+    assert_eq!(
+        (&p["asal"], &p["dibenarkan"]),
+        (&json!("gambar"), &json!(false))
+    );
+    assert_eq!(p["keputusan"], json!([]), "{p}");
+    assert_eq!(status(&app, &cookie, "SIM-1010").await, "ditahan keputusan");
+
+    let rute = format!("/api/pesan/{id}/benarkan");
+    let badan = json!({ "teks": bersih }).to_string();
+    let (kode, hasil) = kirim(&app, &cookie, "POST", &rute, &badan).await;
+    assert_eq!(kode, 200, "{hasil}");
+    assert_eq!(status(&app, &cookie, "SIM-1010").await, "siap null");
+}
+
+#[sqlx::test]
+async fn gambar_dikirim_sebagai_data_url(db: PgPool) {
+    let (ai, rekaman) = app_ai(&db, vec![balasan("Halo"), balasan("  ")]);
+    let cookie = ruang_baru(&ai).await;
+    assert_eq!(unggah_gambar(&ai, &cookie, PNG).await.0, 200);
+    let item = &rekaman.diterima()[0][0]["content"][0];
+    assert_eq!(item["type"], "input_image");
+    assert_eq!(item["image_url"], "data:image/png;base64,iVBORw0KGgotdWpp");
+    // Gambar tanpa teks tidak menjadi pesan.
+    assert_eq!(unggah_gambar(&ai, &cookie, PNG).await.0, 400);
+    assert_eq!(angka(&db, "SELECT count(*) FROM dokumen").await, 1);
+    assert_eq!(
+        angka(&db, "SELECT count(*) FROM ruang WHERE mode = 'sendiri'").await,
+        1
+    );
+}
+
+#[sqlx::test]
+async fn pesan_disamarkan_dan_dibatasi(db: PgPool) {
+    let app = aplikasi(keadaan(db.clone()));
+    let cookie = ruang_baru(&app).await;
+    let panjang = "a".repeat(20_001);
+    for (teks, tanggal) in [
+        ("", "2026-01-01"),
+        (" \u{0} ", "2026-01-01"),
+        (panjang.as_str(), "2026-01-01"),
+        ("x", "2999-01-01"),
+        ("x", "kemarin"),
+    ] {
+        let badan = json!({ "teks": teks, "tanggal": tanggal }).to_string();
+        let kode = kirim(&app, &cookie, "POST", "/api/pesan", &badan).await.0;
+        assert_eq!(kode, 400, "{tanggal} {}", teks.len());
+    }
+    let badan = json!({ "teks": "WA 081234567890\u{0}", "tanggal": "2026-01-01" }).to_string();
+    assert_eq!(
+        kirim(&app, &cookie, "POST", "/api/pesan", &badan).await.0,
+        200
+    );
+    let sql = "SELECT count(*) FROM dokumen WHERE teks = 'WA [telepon]'";
+    assert_eq!(angka(&db, sql).await, 1);
+    jalankan(
+        &db,
+        "INSERT INTO dokumen (ruang_id, asal, tanggal, teks)
+         SELECT id, 'tempel', '2026-01-01', 'x' FROM ruang, generate_series(1, 199)",
+    )
+    .await;
+    assert_eq!(
+        kirim(&app, &cookie, "POST", "/api/pesan", &badan).await.0,
+        413
+    );
+}
+
+#[sqlx::test]
+async fn otak_mati_memakai_aturan(db: PgPool) {
+    let (ai, _) = app_ai(&db, vec![]);
+    let cookie = ruang_baru(&ai).await;
+    let kode = kirim(&ai, &cookie, "POST", "/api/ruang/contoh", "").await.0;
+    assert_eq!(kode, 200);
+    let ruang = ruang(&db).await;
+    let hasil = baca_semua(&db, &ruang, &Otak::Mati).await.unwrap();
+    assert_eq!(hasil.len(), 8);
+    assert!(hasil.iter().all(|k| k.dibaca_oleh == "aturan"));
+    assert!(
+        baca_semua(&db, &ruang, &Otak::Mati)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Satu balasan baik, satu rusak, sisanya galat: semua pesan tetap terbaca.
+    jalankan(&db, "DELETE FROM keputusan").await;
+    jalankan(&db, "UPDATE dokumen SET dibaca_pada = NULL").await;
+    let otak = Otak::Rekaman(Rekaman::new([
+        balasan(r#"{"entri":[]}"#),
+        balasan("bukan json"),
+    ]));
+    let hasil = baca_semua(&db, &ruang, &otak).await.unwrap();
+    assert_eq!(hasil.len(), 8);
+    assert_eq!(hasil.iter().filter(|k| k.dibaca_oleh == "ai").count(), 1);
+
+    // Dua pembacaan bersamaan tidak menggandakan.
+    jalankan(&db, "DELETE FROM keputusan").await;
+    jalankan(&db, "UPDATE dokumen SET dibaca_pada = NULL").await;
+    let (a, b) = tokio::join!(
+        baca_semua(&db, &ruang, &Otak::Mati),
+        baca_semua(&db, &ruang, &Otak::Mati)
+    );
+    assert_eq!(a.unwrap().len() + b.unwrap().len(), 8);
+    assert_eq!(angka(&db, "SELECT count(*) FROM keputusan").await, 8);
+}

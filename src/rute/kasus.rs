@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 /// 1 MB untuk fotonya, ditambah ruang untuk pembungkus multipart.
 pub const MAKS_BADAN_FOTO: usize = MAKS_FOTO_BYTE + 64 * 1024;
-const MAKS_FOTO_BYTE: usize = 1024 * 1024;
+pub(super) const MAKS_FOTO_BYTE: usize = 1024 * 1024;
 const MAKS_ALASAN: usize = 500;
 
 fn uuid(teks: &str) -> Result<Uuid, Galat> {
@@ -292,7 +292,7 @@ pub async fn ajukan_lagi(
 }
 
 /// Tipe ditentukan dari isinya; header kiriman peramban tidak dipercaya.
-fn mime(isi: &[u8]) -> Option<&'static str> {
+pub(super) fn mime(isi: &[u8]) -> Option<&'static str> {
     if isi.starts_with(b"\xff\xd8\xff") {
         Some("image/jpeg")
     } else if isi.starts_with(b"\x89PNG\r\n\x1a\n") {

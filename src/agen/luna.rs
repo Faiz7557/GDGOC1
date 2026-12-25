@@ -121,7 +121,7 @@ fn catat(v: &Value, medan: &[&str]) {
 }
 
 // Gambar ditagih per petak, bukan per byte base64-nya (R32).
-fn byte_gambar(v: &Value) -> usize {
+pub(super) fn byte_gambar(v: &Value) -> usize {
     match v {
         Value::Array(a) => a.iter().map(byte_gambar).sum(),
         Value::Object(o) => o

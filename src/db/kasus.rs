@@ -45,6 +45,10 @@ const NAMA_ARTI: [(JenisKeputusan, &str); 9] = [
     (JenisKeputusan::TidakJelas, "tidak_jelas"),
 ];
 
+pub fn arti_dari(nama: &str) -> Option<JenisKeputusan> {
+    NAMA_ARTI.iter().find(|a| a.1 == nama).map(|a| a.0)
+}
+
 pub async fn semua(tx: &mut PgConnection, ruang_id: Uuid) -> Result<Vec<Kasus>, Galat> {
     Ok(sqlx::query_as(
         "SELECT id, pesanan_id, jenis, jawaban::text AS jawaban, status, nominal, jalur, butuh,
@@ -224,10 +228,7 @@ pub async fn muat(
         let Some(d) = nomor_ke_id.get(&nomor).and_then(|id| hasil.get_mut(id)) else {
             continue;
         };
-        let jenis = NAMA_ARTI
-            .iter()
-            .find(|a| a.1 == jenis)
-            .map_or(JenisKeputusan::TidakJelas, |a| a.0);
+        let jenis = arti_dari(&jenis).unwrap_or(JenisKeputusan::TidakJelas);
         d.keputusan.push(Keputusan {
             sumber: Sumber::Keputusan(id),
             jenis,
@@ -468,6 +469,8 @@ pub async fn baca_ulang_tanpa_nomor(tx: &mut PgConnection, ruang_id: Uuid) -> Re
         "WITH q AS (
            UPDATE keputusan k SET aktif = false
            WHERE k.ruang_id = $1 AND k.aktif AND k.nomor_pesanan = '?' AND k.dibaca_oleh <> 'penjual'
+             AND NOT EXISTS (SELECT 1 FROM keputusan s WHERE s.ruang_id = $1
+               AND s.dokumen_id = k.dokumen_id AND s.dibaca_oleh = 'penjual')
              AND EXISTS (SELECT 1 FROM dokumen d
                JOIN pesanan p ON p.ruang_id = $1 AND strpos(d.teks, p.nomor) > 0
                WHERE d.ruang_id = $1 AND d.id = k.dokumen_id)
@@ -487,6 +490,7 @@ pub async fn simpan_keputusan(
     ruang_id: Uuid,
     entri: &[(Uuid, NaiveDate, Entri)],
     dibaca: &[Uuid],
+    oleh: &str,
 ) -> Result<(), Galat> {
     let tanpa = |e: &Entri| e.nomor_pesanan.is_none();
     let arti = |e: &Entri| {
@@ -500,7 +504,7 @@ pub async fn simpan_keputusan(
     sqlx::query(
         "INSERT INTO keputusan (ruang_id, dokumen_id, nomor_pesanan, jenis, tanggal, nominal,
            janji_sampai, kutipan, dibaca_oleh)
-         SELECT $1, *, 'aturan' FROM UNNEST($2::uuid[], $3::text[], $4::text[], $5::date[],
+         SELECT $1, *, $9 FROM UNNEST($2::uuid[], $3::text[], $4::text[], $5::date[],
            $6::bigint[], $7::date[], $8::text[])
          ON CONFLICT DO NOTHING",
     )
@@ -532,6 +536,7 @@ pub async fn simpan_keputusan(
             .map(|e| e.2.kutipan.as_str())
             .collect::<Vec<_>>(),
     )
+    .bind(oleh)
     .execute(&mut *tx)
     .await?;
     sqlx::query("UPDATE dokumen SET dibaca_pada = now() WHERE ruang_id = $1 AND id = ANY($2)")
