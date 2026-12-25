@@ -1,0 +1,21 @@
+{
+  "buildCommand": "mkdir -p web/dist && cp web/index.html web/dist/",
+  "outputDirectory": "web/dist",
+  "regions": ["sin1"],
+  "functions": { "api/index.rs": { "maxDuration": 120 } },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ],
+  "crons": [{ "path": "/api/tugas/bersih", "schedule": "0 20 * * *" }],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
+    }
+  ]
+}
