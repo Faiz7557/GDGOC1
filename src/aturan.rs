@@ -185,6 +185,29 @@ fn kredit(d: &DataPesanan) -> impl Iterator<Item = &Angka> {
         .filter(|a| a.jumlah > NOL && !teks(a).contains("pph"))
 }
 
+/// Jenis yang jelas disebut teks sebuah kredit (R30).
+fn milik(a: &Angka) -> Option<Jenis> {
+    let t = teks(a);
+    let memuat = |kata: &[&str]| kata.iter().any(|k| t.contains(k));
+    let ongkir = memuat(&["ongkir", "ongkos kirim"]);
+    if ongkir && memuat(&["retur", "pengembalian"]) {
+        Some(Jenis::BandingMenang)
+    } else if memuat(&["klaim", "kompensasi", "ganti rugi"]) {
+        Some(Jenis::KlaimBelumCair)
+    } else if memuat(&[
+        "biaya administrasi",
+        "biaya layanan",
+        "biaya transaksi",
+        "biaya proses",
+    ]) {
+        Some(Jenis::PesananGagal)
+    } else if ongkir && memuat(&["selisih"]) {
+        Some(Jenis::SelisihOngkir)
+    } else {
+        None
+    }
+}
+
 fn komponen_ongkir(d: &DataPesanan) -> impl Iterator<Item = &Angka> {
     d.komponen
         .iter()
@@ -234,8 +257,8 @@ fn pungutan(d: &DataPesanan) -> impl Iterator<Item = &Angka> {
 }
 
 fn pengembalian_pph(d: &DataPesanan) -> impl Iterator<Item = &Angka> {
-    let mulai = ymd(2026, 8, 6);
-    let kolom_pph = ymd(2026, 8, 1)..=ymd(2026, 9, 30);
+    let mulai = ymd(2026, 8, 1);
+    let kolom_pph = mulai..=ymd(2026, 9, 30);
     // Tanpa tanggal tetap dihitung: lebih baik kurang menagih daripada salah menuduh.
     let penyesuaian = d.penyesuaian.iter().filter(move |a| {
         a.jumlah > NOL && teks(a).contains("pph") && a.tanggal.is_none_or(|t| t >= mulai)
@@ -567,22 +590,34 @@ pub fn periksa(jenis: Jenis, d: &DataPesanan, hari_ini: NaiveDate) -> Hasil {
         };
         return Hasil { putusan, bukti };
     }
-    let mut sisa_kredit = jumlah(kredit(d));
-    for &dulu in URUTAN.iter().take_while(|&&j| j != jenis) {
-        if !ada_kasus(dulu, d) {
-            continue;
+    // Kasus yang ditahan, ditunggu, atau ternyata sah tidak menghabiskan kredit.
+    let dipakai = |j, tersedia| {
+        if !ada_kasus(j, d) {
+            return NOL;
         }
-        // Kasus yang ditahan, ditunggu, atau ternyata sah tidak menghabiskan kredit.
-        let (putusan, pakai) = nilai(dulu, d, hari_ini, sisa_kredit);
+        let (putusan, pakai) = nilai(j, d, hari_ini, tersedia);
         let sudah = Putusan::Tolak {
             alasan: Alasan::SudahDikembalikan,
         };
         if matches!(putusan, Putusan::Layak { .. }) || putusan == sudah {
-            sisa_kredit = sisa_kredit - pakai;
+            pakai
+        } else {
+            NOL
         }
+    };
+    // Tiap jenis lebih dulu memakai kredit yang beralamat kepadanya; sisanya dibagi berurutan.
+    let sendiri = URUTAN.map(|j| dipakai(j, jumlah(kredit(d).filter(|a| milik(a) == Some(j)))));
+    let mut bersama = jumlah(kredit(d)) - sendiri.into_iter().sum();
+    let mut tersedia = bersama;
+    for (j, sendiri) in URUTAN.into_iter().zip(sendiri) {
+        if j == jenis {
+            tersedia = sendiri + bersama;
+            break;
+        }
+        bersama = bersama - (dipakai(j, sendiri + bersama) - sendiri).max(NOL);
     }
     Hasil {
-        putusan: nilai(jenis, d, hari_ini, sisa_kredit).0,
+        putusan: nilai(jenis, d, hari_ini, tersedia).0,
         bukti,
     }
 }
@@ -958,13 +993,24 @@ mod tests {
     }
     #[test]
     fn pph_6_layak() {
-        // Sebelum 6 Agustus atau kolom sesudah September bukan pengembalian.
+        // Penyesuaian 5 Agustus (Rp1.000) pun pengembalian, jadi sisanya 14.000, bukan 15.000.
+        // Sebelum 1 Agustus tidak mungkin ada; kolom sesudah September bukan pengembalian.
         let d = pph()
             .sesuai("Pengembalian", "pungutan pph", 22_500, "2026-10-20")
             .sesuai("Pengembalian PPh 22", "", 1_000, "2026-08-05")
             .potong_pada("PPh 22", 1_000, "2026-10-01");
         assert_eq!(dugaan(&d), vec![PphAgustus]);
-        assert_eq!(p(PphAgustus, &d), layak(15_000, Jalur::TagihJanji));
+        assert_eq!(p(PphAgustus, &d), layak(14_000, Jalur::TagihJanji));
+    }
+    #[test]
+    fn pph_penyesuaian_awal_agustus_dihitung() {
+        let d = toko().potong_pada("PPh 22", -37_500, "2026-08-01").sesuai(
+            "Pengembalian PPh 22",
+            "",
+            37_500,
+            "2026-08-04",
+        );
+        assert_eq!(p(PphAgustus, &d), tolak(SudahDikembalikan));
     }
     #[test]
     fn pph_oktober_tidak_dipersoalkan() {
@@ -1047,6 +1093,37 @@ mod tests {
             .sesuai("Pengembalian", "", 15_000, "2026-12-18")
             .putusan("2026-12-08", BandingDitolak);
         assert_eq!(p(PesananGagal, &d), tolak(SudahDikembalikan));
+    }
+    #[test]
+    fn kredit_ke_jenisnya_dulu() {
+        let d = retur(24_000)
+            .sesuai("Pengembalian ongkir retur", "", 24_000, "2026-12-18")
+            .klaim("2026-12-22", 320_000, "2027-01-06")
+            .putusan("2026-12-15", BandingDisetujui);
+        assert_eq!(p(BandingMenang, &d), tolak(SudahDikembalikan));
+        let nanti = |j| periksa(j, &d, t("2027-01-07")).putusan;
+        assert_eq!(nanti(BandingMenang), tolak(SudahDikembalikan));
+        assert_eq!(nanti(KlaimBelumCair), layak(320_000, Jalur::TagihJanji));
+    }
+    #[test]
+    fn kredit_beralamat_biaya_dan_selisih() {
+        let d = gagal()
+            .sesuai("Penyesuaian", "BIAYA ADMINISTRASI", 41_250, "2026-12-18")
+            .sesuai("Selisih Ongkos Kirim", "", 24_000, "2026-12-18")
+            .ongkir("2026-12-02", 12_000, 36_000)
+            .klaim("2026-12-08", 100_000, "2026-12-17");
+        assert_eq!(p(PesananGagal, &d), tolak(SudahDikembalikan));
+        assert_eq!(p(SelisihOngkir, &d), tolak(SudahDikembalikan));
+        assert_eq!(p(KlaimBelumCair, &d), layak(100_000, Jalur::TagihJanji));
+    }
+    #[test]
+    fn kelebihan_kredit_beralamat_ikut_urutan() {
+        let d = retur(24_000)
+            .sesuai("Pengembalian ongkir retur", "", 30_000, "2026-12-18")
+            .klaim("2026-12-08", 100_000, "2026-12-17")
+            .putusan("2026-12-15", BandingDisetujui);
+        assert_eq!(p(BandingMenang, &d), tolak(SudahDikembalikan));
+        assert_eq!(p(KlaimBelumCair, &d), layak(94_000, Jalur::TagihJanji));
     }
     #[test]
     fn keputusan_bertentangan_di_hari_sama() {
@@ -1460,7 +1537,22 @@ mod tests {
                 .filter(|a| a.nama == "PPh 22" && a.tanggal.is_none())
                 .map(|a| a.jumlah.0.max(0))
                 .sum();
+            // Kredit yang jelas beralamat ke jenis lain boleh disisihkan untuknya.
+            let beralamat = |a: &Angka| {
+                [
+                    (NAMA[0], BandingMenang),
+                    (NAMA[8], BandingMenang),
+                    (NAMA[6], KlaimBelumCair),
+                    (NAMA[2], PesananGagal),
+                    (NAMA[3], PesananGagal),
+                ]
+                .iter()
+                .find(|(nama, _)| a.nama == *nama)
+                .map(|&(_, jenis)| jenis)
+            };
+            let kompensasi = kurang(&[NAMA[6]]).max(0);
             let mut kredit_sudah_dipakai = false;
+            let mut terpakai = 0;
             for jenis in [
                 KlaimBelumCair,
                 BandingMenang,
@@ -1471,11 +1563,30 @@ mod tests {
                 let putusan = periksa(jenis, &d, hari).putusan;
                 let layak_kini = matches!(putusan, Layak { .. });
                 if jenis != PphAgustus {
-                    let tertutup = gross(jenis) > 0 && total_kredit >= gross(jenis);
+                    let bisa: i64 = d
+                        .penyesuaian
+                        .iter()
+                        .filter(|a| a.nama != "PPh 22")
+                        .filter(|a| beralamat(a).is_none_or(|j| j == jenis))
+                        .map(|a| a.jumlah.0.max(0))
+                        .sum();
+                    let tertutup = gross(jenis) > 0 && bisa >= gross(jenis);
                     if layak_kini && tertutup && !kredit_sudah_dipakai {
                         *langgar.entry("kredit menutup potongan").or_default() += 1;
                     }
-                    kredit_sudah_dipakai |= layak_kini || putusan == tolak(SudahDikembalikan);
+                    let memakai = layak_kini || putusan == tolak(SudahDikembalikan);
+                    kredit_sudah_dipakai |= memakai;
+                    if memakai {
+                        let tagihan = match jenis {
+                            KlaimBelumCair => (gross(jenis) - kompensasi).max(0),
+                            _ => gross(jenis),
+                        };
+                        let sisa = match putusan {
+                            Layak { nominal, .. } => nominal.0,
+                            _ => 0,
+                        };
+                        terpakai += tagihan - sisa;
+                    }
                 }
                 let Layak { nominal, .. } = putusan else {
                     continue;
@@ -1507,6 +1618,9 @@ mod tests {
                 if janji.iter().any(|k| k.janji_sampai >= Some(hari)) {
                     *langgar.entry("janji belum lewat").or_default() += 1;
                 }
+            }
+            if terpakai > total_kredit {
+                *langgar.entry("kredit dipakai dua kali").or_default() += 1;
             }
         }
         assert!(langgar.is_empty(), "{langgar:?}");
