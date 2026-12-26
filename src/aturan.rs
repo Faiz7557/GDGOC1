@@ -128,14 +128,24 @@ pub struct Jawaban {
     pub belum_masuk: bool,
 }
 
-/// Masa uang klaim semestinya terlihat: persetujuan pertama sampai batas janji terjauh (R31).
-pub fn periode_klaim(d: &DataPesanan) -> Option<(NaiveDate, NaiveDate)> {
-    use JenisKeputusan::{KlaimDisetujui, KlaimDitolak};
-    let setuju = || persetujuan(d, KlaimDisetujui, KlaimDitolak);
+/// Masa uang yang disetujui semestinya terlihat: persetujuan pertama sampai batas janji
+/// terjauh (R31, R56).
+pub fn periode_cair(jenis: Jenis, d: &DataPesanan) -> Option<(NaiveDate, NaiveDate)> {
+    use JenisKeputusan::{BandingDisetujui, BandingDitolak, KlaimDisetujui, KlaimDitolak};
+    let klaim = jenis == Jenis::KlaimBelumCair;
+    let setuju = || match klaim {
+        true => persetujuan(d, KlaimDisetujui, KlaimDitolak),
+        false => persetujuan(d, BandingDisetujui, BandingDitolak),
+    };
     let dari = setuju().map(|k| k.tanggal).min()?;
-    // 14 hari kerja adalah kebijakan aplikasi, bukan aturan Shopee.
+    // 14 hari kerja adalah kebijakan aplikasi untuk klaim; banding tanpa janji tidak ditunggu.
     let sampai = setuju()
-        .map(|k| k.janji_sampai.unwrap_or_else(|| janji_bawaan(k.tanggal)))
+        .map(|k| {
+            k.janji_sampai.unwrap_or_else(|| match klaim {
+                true => janji_bawaan(k.tanggal),
+                false => k.tanggal,
+            })
+        })
         .max()?;
     Some((dari, sampai))
 }
@@ -435,12 +445,18 @@ fn nilai(jenis: Jenis, d: &DataPesanan, hari_ini: NaiveDate, kredit: Rupiah) -> 
                     let janji = persetujuan(d, BandingDisetujui, BandingDitolak)
                         .filter_map(|k| k.janji_sampai)
                         .max();
+                    let tertutup = periode_cair(jenis, d)
+                        .is_some_and(|(dari, sampai)| tercakup(&d.cakupan, dari, sampai));
                     match janji {
                         Some(sampai) if hari_ini <= sampai => Putusan::Tunggu {
                             nominal: sisa,
                             sampai,
                         },
-                        _ => layak(sisa, Jalur::KeberatanPasal14, None),
+                        // Tanpa laporan masa itu, uang yang sudah kembali tidak akan terlihat.
+                        _ if d.jawaban.belum_masuk || tertutup => {
+                            layak(sisa, Jalur::KeberatanPasal14, None)
+                        }
+                        _ => tahan(Some(sisa), Butuh::LaporanPencairan, None),
                     }
                 }
             };
@@ -492,7 +508,7 @@ fn nilai(jenis: Jenis, d: &DataPesanan, hari_ini: NaiveDate, kredit: Rupiah) -> 
             let putusan = match (status, sisa) {
                 (Berlaku::Disetujui, None) => tahan(None, Butuh::Nominal, None),
                 (Berlaku::Disetujui, Some(sisa)) if sisa <= NOL => sudah,
-                (Berlaku::Disetujui, Some(sisa)) => match periode_klaim(d) {
+                (Berlaku::Disetujui, Some(sisa)) => match periode_cair(jenis, d) {
                     Some((_, sampai)) if hari_ini <= sampai => Putusan::Tunggu {
                         nominal: sisa,
                         sampai,
@@ -730,6 +746,10 @@ mod tests {
             });
             self
         }
+        fn berlaporan(mut self) -> Self {
+            self.cakupan.push((t("2026-01-01"), t("2027-12-31")));
+            self
+        }
         fn klaim(mut self, tanggal: &str, n: i64, janji: &str) -> Self {
             self = self.putusan(tanggal, KlaimDisetujui);
             let k = self.keputusan.last_mut().unwrap();
@@ -780,7 +800,9 @@ mod tests {
     }
 
     fn retur(n: i64) -> DataPesanan {
-        kosong().potong("Ongkos Kirim Pengembalian Barang", -n)
+        kosong()
+            .potong("Ongkos Kirim Pengembalian Barang", -n)
+            .berlaporan()
     }
 
     // 6.1
@@ -860,9 +882,32 @@ mod tests {
             .sesuai("Ongkir pengembalian", "", -24_000, "2026-12-10")
             .sesuai("Penyesuaian", "Ongkos Kirim RETUR", -1_000, "2026-12-10")
             .sesuai("Selisih ongkir", "", -9_000, "2026-12-10")
+            .berlaporan()
             .putusan("2026-12-12", BandingDisetujui);
         assert_eq!(dugaan(&d), vec![BandingMenang]);
         assert_eq!(p(BandingMenang, &d), keberatan(25_000));
+    }
+
+    #[test]
+    fn banding_layak_bila_laporan_menutup_persetujuan() {
+        let mut d = retur(24_000).putusan("2026-12-20", BandingDisetujui);
+        for cakupan in [vec![], vec![(t("2026-12-01"), t("2026-12-19"))]] {
+            d.cakupan = cakupan;
+            let tahan_laporan = tahan(Some(24_000), Butuh::LaporanPencairan);
+            assert_eq!(p(BandingMenang, &d), tahan_laporan, "{:?}", d.cakupan);
+        }
+        d.jawaban.belum_masuk = true;
+        assert_eq!(p(BandingMenang, &d), keberatan(24_000));
+        d.jawaban.belum_masuk = false;
+        d.cakupan = vec![(t("2026-12-01"), t("2026-12-31"))];
+        assert_eq!(p(BandingMenang, &d), keberatan(24_000));
+        // Sampai batas janji, bukan hanya tanggal persetujuannya.
+        d.keputusan[0].janji_sampai = Some(t("2026-12-24"));
+        d.cakupan = vec![(t("2026-12-01"), t("2026-12-22"))];
+        assert_eq!(
+            p(BandingMenang, &d),
+            tahan(Some(24_000), Butuh::LaporanPencairan)
+        );
     }
 
     // 6.2

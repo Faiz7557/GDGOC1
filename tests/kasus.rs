@@ -1044,18 +1044,28 @@ async fn unggah_dan_hapus_menyinkronkan(db: PgPool) {
     }
     // Tanpa GET /ruang di antaranya.
     assert_eq!(angka(&db, status).await, 0);
-    let berkas = buku(&[(
-        "Income",
-        vec![
+    // R56: periodenya harus mencakup persetujuan 15 Des.
+    let berkas = buku(&[
+        (
+            "Summary",
             vec![
-                T("No. Pesanan"),
-                T("Total Penghasilan"),
-                T("Ongkos Kirim Pengembalian Barang"),
-                T("Tanggal Dana Dilepaskan"),
+                vec![T("Dari"), T("2026-12-01")],
+                vec![T("ke"), T("2026-12-27")],
             ],
-            vec![T("SIM-1001"), A(-5000.0), A(-5000.0), T("2026-12-10")],
-        ],
-    )]);
+        ),
+        (
+            "Income",
+            vec![
+                vec![
+                    T("No. Pesanan"),
+                    T("Total Penghasilan"),
+                    T("Ongkos Kirim Pengembalian Barang"),
+                    T("Tanggal Dana Dilepaskan"),
+                ],
+                vec![T("SIM-1001"), A(-5000.0), A(-5000.0), T("2026-12-10")],
+            ],
+        ),
+    ]);
     assert_eq!(unggah_laporan(&app, &cookie, &berkas).await.0, 200);
     assert_eq!(angka(&db, status).await, 1);
 }

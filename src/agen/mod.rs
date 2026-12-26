@@ -70,7 +70,7 @@ impl Tujuan {
 
     pub fn maks_keluaran(self) -> u32 {
         match self {
-            Tujuan::Baca => 1_500,
+            Tujuan::Baca => 4_000,
             Tujuan::BacaGambar => 2_000,
             Tujuan::Selidik => 2_500,
         }
@@ -182,9 +182,29 @@ fn jawab_contoh(m: &Masukan) -> Result<Keluaran, GalatOtak> {
         if !teks.contains(KUTIPAN) {
             return Err(GalatOtak::Jawaban("di luar rekaman"));
         }
-        let entri = json!({ "entri": [{ "nomor_pesanan": "SIM-1008",
-            "jenis": "banding_disetujui", "nominal": null, "janji_hari_kerja": null,
-            "kutipan": KUTIPAN }] });
+        // R54: AI membaca semuanya; pesan lain dijawab sama dengan pola kata.
+        let entri: Vec<Value> = teks
+            .split("</pesan>")
+            .filter_map(|p| p.split_once("\">\n"))
+            .enumerate()
+            .flat_map(|(i, (_, isi))| {
+                if isi.contains(KUTIPAN) {
+                    return vec![json!({ "pesan": i + 1, "nomor_pesanan": "SIM-1008",
+                        "jenis": "banding_disetujui", "nominal": null, "janji_hari_kerja": null,
+                        "kutipan": KUTIPAN })];
+                }
+                baca::baca_aturan(isi.trim(), Default::default(), &Default::default())
+                    .into_iter()
+                    .map(|e| {
+                        json!({ "pesan": i + 1, "nomor_pesanan": e.nomor_pesanan,
+                            "jenis": crate::db::kasus::nama_arti(e.jenis),
+                            "nominal": e.nominal.map(|n| n.0), "janji_hari_kerja": null,
+                            "kutipan": e.kutipan })
+                    })
+                    .collect()
+            })
+            .collect();
+        let entri = json!({ "entri": entri });
         return Ok(Keluaran {
             teks: Some(entri.to_string()),
             ..Keluaran::default()

@@ -544,7 +544,7 @@ async fn rakit(
         (false, "tagih_janji") => format!("dana ini {belum}"),
         (false, _) => format!("potongan ini {belum}"),
     };
-    if belum_masuk && jenis == Jenis::KlaimBelumCair {
+    if belum_masuk && matches!(jenis, Jenis::KlaimBelumCair | Jenis::BandingMenang) {
         isi += &format!("\nMenurut keterangan penjual, {apa}.\n");
     } else if let Some(t) = sampai {
         isi += &format!(

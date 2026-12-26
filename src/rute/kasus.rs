@@ -1,7 +1,7 @@
 use crate::{
     Keadaan,
     agen::putaran::JenisJalan,
-    aturan::periode_klaim,
+    aturan::{Jenis, periode_cair},
     dasar::{self, PASAL_14},
     db,
     galat::Galat,
@@ -102,7 +102,11 @@ async fn pertanyaan(tx: &mut PgConnection, ruang: &Ruang, k: &Value) -> Result<V
             let id = db::kasus::satu(tx, ruang.id, id).await?.pesanan_id;
             let d = db::kasus::data_pesanan(tx, ruang.id, id.ok_or(Galat::Gangguan)?).await?;
             // Kosong bila persetujuannya sudah dikoreksi dan kasus belum disinkronkan.
-            let masa = periode_klaim(&d).map_or_else(
+            let jenis = match k["jenis"] == "banding_menang" {
+                true => Jenis::BandingMenang,
+                false => Jenis::KlaimBelumCair,
+            };
+            let masa = periode_cair(jenis, &d).map_or_else(
                 || "masa pencairan klaim ini".into(),
                 |(dari, sampai)| {
                     format!(

@@ -259,7 +259,7 @@ async fn badan_permintaan_benar() {
             json!([{ "role": "user", "parts": [{ "text": "pesan" }] }])
         );
     }
-    let harapan = [("low", 1500), ("medium", 2500), ("low", 2000)];
+    let harapan = [("low", 4000), ("medium", 2500), ("low", 2000)];
     for ((_, b), (effort, maks)) in d.iter().zip(harapan) {
         let c = &b["generationConfig"];
         assert_eq!(c["thinkingConfig"]["thinkingLevel"], effort);
@@ -542,8 +542,8 @@ async fn ditolak_tidak_ditagih_habis_waktu_ditagih_penuh(db: PgPool) {
     assert_eq!(buku(&db, r).await, (0, 0, 0));
 
     let besar = besar_pesanan(&db).await;
-    // Teks masukan uji kecil, jadi pesanan didominasi 1500 token keluar x 2500.
-    assert!((3_750_000..3_850_000).contains(&besar), "{besar}");
+    // Teks masukan uji kecil, jadi pesanan didominasi 4000 token keluar x 2500.
+    assert!((10_000_000..10_100_000).contains(&besar), "{besar}");
 }
 
 #[sqlx::test]
@@ -887,7 +887,7 @@ async fn kuota_harian_langsung_mode_aturan(db: PgPool) {
 #[sqlx::test]
 async fn pesan_yang_kena_429_dibaca_lagi(db: PgPool) {
     let bacaan = json!({ "entri": [{ "nomor_pesanan": "SIM-1008", "jenis": "tidak_jelas",
-        "nominal": null, "janji_hari_kerja": null, "kutipan": "x" }] });
+        "nominal": null, "janji_hari_kerja": null, "kutipan": "x", "pesan": 6 }] });
     let balasan = vec![
         rencana(),
         penuh(PER_MENIT, "3s"),
@@ -902,8 +902,8 @@ async fn pesan_yang_kena_429_dibaca_lagi(db: PgPool) {
         matches!(p[..], [Peristiwa::Langkah(_), Peristiwa::Tunggu(4)]),
         "{p:?}"
     );
-    // Tujuh yang jelas sudah dicatat pola kata; yang satu menunggu AI.
-    assert_eq!(keadaan_jalan(&db, &ruang, jalan).await, (json!("ai"), 1, 1));
+    // R54: pola kata tidak memutuskan sendirian, jadi ketujuhnya menunggu AI.
+    assert_eq!(keadaan_jalan(&db, &ruang, jalan).await, (json!("ai"), 1, 7));
     lewati_tunggu(&db).await;
     let p = satu_putaran(&k, &ruang, jalan).await;
     assert!(matches!(p.last(), Some(Peristiwa::Selesai)), "{p:?}");
@@ -928,12 +928,12 @@ async fn pembaca_hibrida_satu_panggilan_untuk_toko_contoh(db: PgPool) {
     baca_semua(&db, &ruang, &Otak::Rekaman(rekaman.clone()), None)
         .await
         .unwrap();
-    // SIM-1008 tidak jelas, dan `bukan_keputusan` SIM-1010 juga dipastikan AI (R39).
+    // R54: kedelapan pesan dibaca AI dalam satu panggilan.
     let kirim = rekaman.diterima();
-    assert_eq!(kirim.len(), 2);
-    let teks: String = kirim.iter().map(|k| k[0].to_string()).collect();
+    assert_eq!(kirim.len(), 1);
+    let teks = kirim[0][0].to_string();
     assert!(
-        teks.contains("SIM-1008") && teks.contains("SIM-1010"),
+        teks.contains("SIM-1001") && teks.contains("SIM-1015"),
         "{teks}"
     );
     let banyak: i64 = sqlx::query_scalar(

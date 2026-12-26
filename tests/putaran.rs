@@ -769,9 +769,14 @@ async fn baca_berhenti_di_tenggat(db: PgPool) {
     assert_eq!(angka(&db, belum, &ruang).await, semua);
 
     // Di tengah putaran: yang sudah terbaca dicatat sebagai langkah, lalu `lanjut`.
+    // Empat kelompok jalan bersamaan, jadi perlu kelompok kelima yang tidak sempat dimulai.
+    for _ in 0..32 {
+        pesan_baru(&db, &ruang, "Banding SIM-1001 sedang ditinjau.").await;
+    }
+    let semua = angka(&db, belum, &ruang).await;
     for sql in [
         "CREATE FUNCTION lambat() RETURNS trigger LANGUAGE plpgsql AS
-         $$ BEGIN PERFORM pg_sleep(1); RETURN NULL; END $$",
+         $$ BEGIN PERFORM pg_sleep(0.1); RETURN NULL; END $$",
         "CREATE TRIGGER lambat AFTER INSERT ON keputusan
          FOR EACH STATEMENT EXECUTE FUNCTION lambat()",
     ] {
@@ -1505,4 +1510,24 @@ async fn jumlah_pesan_sebenarnya(db: PgPool) {
     )
     .await;
     assert_eq!(h["teks"], format!("{jumlah} pesan ditemukan."), "{h}");
+}
+
+#[sqlx::test]
+async fn rekaman_contoh_tetap_menghasilkan_angka_toko(db: PgPool) {
+    let ruang = contoh(&db).await;
+    let otak = penagih_hak::agen::dari_rekaman(Some("1")).unwrap();
+    baca_semua(&db, &ruang, &otak, None).await.unwrap();
+    let mut tx = db.begin().await.unwrap();
+    alat::jalankan(
+        &mut tx,
+        &ruang,
+        mulai(&db, &ruang).await,
+        "lihat_petunjuk",
+        "{}",
+    )
+    .await
+    .unwrap();
+    kasus::sinkron(&mut tx, &ruang).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(angka(&db, SIAP, &ruang).await, 6_088_000);
 }

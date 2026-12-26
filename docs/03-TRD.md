@@ -149,7 +149,8 @@ Diperiksa bila ada potongan ongkir retur. Potongan = `|Ongkos Kirim Pengembalian
 4. Keputusan terbaru `banding_ditolak` → `Tolak(KeputusanDibatalkan)` bila pernah `banding_disetujui`, selain itu `Tolak(BandingKalah)`.
 5. Potongan − kredit ≤ 0 → `Tolak(SudahDikembalikan)`.
 6. Ada `janji_sampai` yang belum lewat → `Tunggu`.
-7. `Layak(potongan − kredit, KeberatanPasal14)`.
+7. Laporan penghasilan tidak mencakup persetujuan paling awal sampai batas janji terjauh (tanpa janji: tanggal persetujuan terakhir), dan penjual belum menjawab `belum_masuk` → `Tahan(LaporanPencairan)`.
+8. `Layak(potongan − kredit, KeberatanPasal14)`.
 
 ### 6.2 `pesanan_gagal`
 
