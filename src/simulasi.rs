@@ -1,7 +1,8 @@
-//! Toko contoh (TRD bagian 9). Semua data rekaan.
+//! Toko contoh (TRD bagian 9) dan platform tiruan. Semua data rekaan.
 
-use crate::{db, galat::Galat};
+use crate::{db, galat::Galat, uang::Rupiah};
 use chrono::NaiveDate;
+use rust_xlsxwriter::{Workbook, XlsxError};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -87,4 +88,60 @@ pub async fn isi_toko_contoh(tx: &mut PgConnection, ruang_id: Uuid) -> Result<()
     .execute(tx)
     .await?;
     Ok(())
+}
+
+/// Balasan platform tiruan. Artinya ditentukan Pembaca, bukan oleh pilihan di panel simulasi.
+pub fn pesan_balasan(jenis: &str, nomor: &str) -> Option<String> {
+    Some(match jenis {
+        "setuju" => format!("Keberatan Anda untuk {nomor} disetujui."),
+        "tolak" => format!("Keberatan Anda untuk {nomor} ditolak."),
+        "minta_bukti" => {
+            format!("Mohon kirimkan foto kondisi barang untuk keberatan Anda atas pesanan {nomor}.")
+        }
+        _ => return None,
+    })
+}
+
+/// Laporan penghasilan berisi satu penyesuaian: uang tagihan ini masuk.
+pub fn laporan_pencairan(
+    jenis: &str,
+    nomor: Option<&str>,
+    nominal: Rupiah,
+    tanggal: NaiveDate,
+) -> Result<Vec<u8>, Galat> {
+    // Teksnya yang menentukan kredit ini milik potongan yang mana (R30).
+    let tipe = match jenis {
+        "banding_menang" => "Pengembalian ongkir retur",
+        "pesanan_gagal" => "Pengembalian biaya administrasi",
+        "klaim_belum_cair" => "Kompensasi klaim",
+        "selisih_ongkir" => "Selisih ongkos kirim",
+        _ => "Pengembalian PPh 22",
+    };
+    let hari = tanggal.to_string();
+    let buat = || -> Result<Vec<u8>, XlsxError> {
+        let mut buku = Workbook::new();
+        let ringkas = buku.add_worksheet().set_name("Summary")?;
+        ringkas.write_row(0, 0, ["Dari", &hari])?;
+        ringkas.write_row(1, 0, ["ke", &hari])?;
+        let penghasilan = buku.add_worksheet().set_name("Income")?;
+        penghasilan.write_row(0, 0, ["No. Pesanan", "Total Penghasilan"])?;
+        let sesuai = buku.add_worksheet().set_name("Adjustment")?;
+        let judul = [
+            "No.",
+            "Tanggal Penyesuaian",
+            "Tipe Penyesuaian",
+            "Alasan",
+            "Biaya Penyesuaian",
+            "No. Pesanan",
+        ];
+        sesuai.write_row(0, 0, judul)?;
+        sesuai.write_row(1, 0, ["1", &hari, tipe, "Simulasi pencairan"])?;
+        sesuai.write_number(1, 4, nominal.0 as f64)?;
+        sesuai.write_string(1, 5, nomor.unwrap_or(""))?;
+        buku.save_to_buffer()
+    };
+    buat().map_err(|e| {
+        eprintln!("laporan simulasi: {e}");
+        Galat::Gangguan
+    })
 }

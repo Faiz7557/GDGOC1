@@ -156,6 +156,56 @@ pub async fn dikirim_pada(
     .await?)
 }
 
+/// (tanggal, kejadian, teks pesan) kasus ini, urut waktu. Tanggalnya tanggal toko, bukan jam server.
+pub async fn kejadian(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    kasus_id: Uuid,
+) -> Result<Vec<(NaiveDate, String, Option<String>)>, Galat> {
+    Ok(sqlx::query_as(
+        "WITH c AS (SELECT p.nomor, p.dibuat_pada FROM kasus k
+           JOIN pesanan p ON p.ruang_id = $1 AND p.id = k.pesanan_id
+           WHERE k.ruang_id = $1 AND k.id = $2),
+         t AS (SELECT s.jenis, k.tanggal, k.batas_tanggapan, k.dibuat FROM kiriman k
+           JOIN surat s ON s.ruang_id = $1 AND s.id = k.surat_id
+           WHERE k.ruang_id = $1 AND s.kasus_id = $2)
+         SELECT tanggal, apa, teks FROM (
+           SELECT dibuat_pada AS tanggal, 0 AS urut, 'Pesanan dibuat' AS apa, NULL AS teks FROM c
+             WHERE dibuat_pada IS NOT NULL
+           UNION ALL
+           SELECT h.tanggal, 1, 'Pesan platform', h.kutipan FROM c
+             JOIN keputusan h ON h.ruang_id = $1 AND h.nomor_pesanan = c.nomor AND h.aktif
+           UNION ALL
+           SELECT tanggal, 2, 'Surat ' || jenis || ' dikirim', NULL FROM t
+           UNION ALL
+           SELECT batas_tanggapan, 3, 'Batas tanggapan lewat tanpa jawaban', NULL FROM t
+             WHERE EXISTS (SELECT 1 FROM peristiwa e WHERE e.ruang_id = $1 AND e.kasus_id = $2
+               AND e.ke = 'tanpa_jawaban' AND e.dibuat > t.dibuat
+               AND NOT EXISTS (SELECT 1 FROM t l WHERE l.dibuat > t.dibuat AND l.dibuat < e.dibuat))
+         ) x ORDER BY tanggal, urut",
+    )
+    .bind(ruang_id)
+    .bind(kasus_id)
+    .fetch_all(tx)
+    .await?)
+}
+
+/// Isi semua surat kasus ini yang sudah dikirim, urut versi.
+pub async fn terkirim(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    kasus_id: Uuid,
+) -> Result<Vec<String>, Galat> {
+    Ok(sqlx::query_scalar(
+        "SELECT s.isi FROM surat s JOIN kiriman k ON k.ruang_id = $1 AND k.surat_id = s.id
+         WHERE s.ruang_id = $1 AND s.kasus_id = $2 ORDER BY s.versi",
+    )
+    .bind(ruang_id)
+    .bind(kasus_id)
+    .fetch_all(tx)
+    .await?)
+}
+
 /// Surat terbaru untuk layar kasus; `null` bila belum ada.
 pub async fn lihat(tx: &mut PgConnection, ruang_id: Uuid, kasus_id: Uuid) -> Result<Value, Galat> {
     let teks: Option<String> = sqlx::query_scalar(

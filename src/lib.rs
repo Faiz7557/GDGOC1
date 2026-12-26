@@ -25,6 +25,7 @@ use galat::Galat;
 use rute::{
     data, jalan, kasus as rute_kasus,
     ruang::{self, BatasRuang},
+    simulasi as rute_simulasi,
 };
 use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
@@ -76,7 +77,14 @@ pub fn aplikasi(k: Keadaan) -> Router {
             "/api/kasus/{id}/kirim-sendiri",
             post(rute_kasus::kirim_sendiri),
         )
+        .route(
+            "/api/kasus/{id}/berkas-sengketa",
+            get(rute_kasus::berkas_sengketa),
+        )
         .route("/api/berkas/{id}", get(rute_kasus::berkas))
+        .route("/api/simulasi/maju", post(rute_simulasi::maju))
+        .route("/api/simulasi/balas", post(rute_simulasi::balas))
+        .route("/api/simulasi/cairkan", post(rute_simulasi::cairkan))
         .route("/api/jalan", post(jalan::mulai))
         .route("/api/jalan/{id}", get(jalan::lihat))
         .route("/api/jalan/{id}/lanjut", post(jalan::lanjut))

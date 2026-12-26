@@ -15,6 +15,7 @@ use crate::{
     rute::ruang::Ruang,
 };
 use chrono::NaiveDate;
+use serde_json::Value;
 use sqlx::PgConnection;
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
@@ -291,16 +292,18 @@ struct Konteks<'a> {
     putusan: Putusan,
     hari_ini: NaiveDate,
     kiriman: Option<&'a db::kasus::Terkirim>,
-    /// Balasan dicocokkan lewat nomor pesanan; dua kasus terkirim berarti penjual yang memilih.
-    balasan_jelas: bool,
+    /// Balasan yang boleh diterapkan. Dicocokkan lewat nomor pesanan, jadi bila dua kasusnya
+    /// terkirim, hanya yang sudah dipilih penjual.
+    boleh: Vec<Uuid>,
 }
 
 fn balasan(k: &Konteks) -> Option<(JenisKeputusan, NaiveDate, Option<NaiveDate>)> {
     use JenisKeputusan::{KeberatanDisetujui, KeberatanDitolak, MintaBukti};
-    let kiriman = k.kiriman.filter(|_| k.balasan_jelas)?;
+    let kiriman = k.kiriman?;
     let cocok = || {
         k.data.keputusan.iter().filter(move |p| {
             menjawab(p, kiriman)
+                && matches!(p.sumber, Sumber::Keputusan(id) if k.boleh.contains(&id))
                 && matches!(p.jenis, KeberatanDisetujui | KeberatanDitolak | MintaBukti)
         })
     };
@@ -424,13 +427,40 @@ pub async fn sinkron(tx: &mut PgConnection, ruang: &Ruang) -> Result<Vec<Perubah
             continue;
         }
         let data = pesanan_id.and_then(|p| pesanan.get(&p)).unwrap_or(&toko);
-        let h = periksa(jenis_dari(&k.jenis)?, data, ruang.hari_ini);
+        let dikirim = kiriman.get(id);
+        // Balasan atas surat yang belum jelas artinya bukan putusan banding atau klaim yang baru;
+        // tanpa ini uang yang sudah masuk tidak terlihat.
+        let tanpa_balasan = dikirim
+            .filter(|_| matches!(dari, Status::Terkirim | Status::TanpaJawaban))
+            .map(|kiriman| {
+                let mut d = data.clone();
+                d.keputusan
+                    .retain(|p| p.jenis != JenisKeputusan::TidakJelas || !menjawab(p, kiriman));
+                d
+            });
+        let h = periksa(
+            jenis_dari(&k.jenis)?,
+            tanpa_balasan.as_ref().unwrap_or(data),
+            ruang.hari_ini,
+        );
+        let sendirian = pesanan_id.is_some_and(|p| terkirim.get(&p) == Some(&1));
+        let pemilih = |b: Uuid| {
+            semua
+                .iter()
+                .find(|x| x.pesanan_id == *pesanan_id && dipilih(x) == Some(b))
+                .map(|x| x.id)
+        };
         let konteks = Konteks {
             data,
             putusan: h.putusan,
             hari_ini: ruang.hari_ini,
-            kiriman: kiriman.get(id),
-            balasan_jelas: pesanan_id.is_some_and(|p| terkirim.get(&p) == Some(&1)),
+            kiriman: dikirim,
+            boleh: dikirim.map_or_else(Vec::new, |kiriman| {
+                let semua = kiriman.sesudah.iter().copied();
+                semua
+                    .filter(|&b| pemilih(b).map_or(sendirian, |p| p == *id))
+                    .collect()
+            }),
         };
         let mut isi = awal.clone();
         let mut kini = dari;
@@ -440,7 +470,13 @@ pub async fn sinkron(tx: &mut PgConnection, ruang: &Ruang) -> Result<Vec<Perubah
             let Some((baru, sebab)) = berikut(&isi, &konteks)? else {
                 break;
             };
-            terapkan(tx, ruang.id, *id, kini, &baru, Pelaku::Sistem, sebab).await?;
+            let mut sebab = sebab.to_string();
+            if baru.status == Status::Kembali.nama()
+                && let Some(letak) = letak_uang(tx, ruang.id, &h.bukti).await?
+            {
+                sebab = format!("{sebab}: {letak}");
+            }
+            terapkan(tx, ruang.id, *id, kini, &baru, Pelaku::Sistem, &sebab).await?;
             kini = Status::dari(&baru.status)?;
             isi = baru;
         }
@@ -501,6 +537,83 @@ pub async fn sinkron(tx: &mut PgConnection, ruang: &Ruang) -> Result<Vec<Perubah
     db::kasus::catat(tx, ruang.id, &ids, None, &status, sistem, sebab).await?;
     db::kasus::samakan_bukti(tx, ruang.id, &segar, bukti).await?;
     Ok(hasil)
+}
+
+fn dipilih(k: &Kasus) -> Option<Uuid> {
+    let jawaban: Value = serde_json::from_str(&k.jawaban).ok()?;
+    jawaban["balasan"].as_str()?.parse().ok()
+}
+
+/// Penyesuaian yang memuat uangnya, supaya riwayat kasus bisa menunjuknya.
+async fn letak_uang(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    bukti: &[Sumber],
+) -> Result<Option<String>, Galat> {
+    let ids: Vec<i64> = bukti
+        .iter()
+        .filter_map(|s| match s {
+            Sumber::Penyesuaian(i) => Some(*i),
+            _ => None,
+        })
+        .collect();
+    Ok(sqlx::query_scalar(
+        "SELECT l.nama || ', sheet Adjustment baris ' || a.baris FROM penyesuaian a
+         JOIN laporan l ON l.ruang_id = $1 AND l.id = a.laporan_id
+         WHERE a.ruang_id = $1 AND a.id = ANY($2) AND a.jumlah > 0 ORDER BY a.id DESC LIMIT 1",
+    )
+    .bind(ruang_id)
+    .bind(ids)
+    .fetch_optional(tx)
+    .await?)
+}
+
+/// Balasan platform yang belum bisa diterapkan ke kasus terkirim.
+pub struct Menggantung {
+    pub keputusan_id: Uuid,
+    pub kutipan: String,
+    pub tanggal: NaiveDate,
+    /// `false`: artinya belum pasti. `true`: artinya jelas, tetapi kasusnya harus dipilih.
+    pub pilih_kasus: bool,
+}
+
+pub async fn balasan_menggantung(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    kasus_id: Uuid,
+) -> Result<Option<Menggantung>, Galat> {
+    type Baris = (Uuid, String, NaiveDate, bool, bool);
+    let baris: Option<Baris> = sqlx::query_as(
+        "SELECT h.id, h.kutipan, h.tanggal, h.jenis = 'tidak_jelas',
+           (SELECT count(*) FROM kasus x WHERE x.ruang_id = $1 AND x.pesanan_id = c.pesanan_id
+             AND x.status IN ('terkirim','tanpa_jawaban')) > 1
+         FROM kasus c
+         JOIN pesanan p ON p.ruang_id = $1 AND p.id = c.pesanan_id
+         JOIN LATERAL (SELECT k.tanggal, k.dibuat FROM kiriman k
+           JOIN surat s ON s.ruang_id = $1 AND s.id = k.surat_id
+           WHERE k.ruang_id = $1 AND s.kasus_id = c.id ORDER BY s.versi DESC LIMIT 1) k ON true
+         JOIN keputusan h ON h.ruang_id = $1 AND h.nomor_pesanan = p.nomor AND h.aktif
+           AND h.dibuat > k.dibuat AND h.tanggal >= k.tanggal
+           AND h.jenis IN ('tidak_jelas','keberatan_disetujui','keberatan_ditolak','minta_bukti')
+         WHERE c.ruang_id = $1 AND c.id = $2 AND c.status IN ('terkirim','tanpa_jawaban')
+           AND NOT EXISTS (SELECT 1 FROM kasus x WHERE x.ruang_id = $1
+             AND x.pesanan_id = c.pesanan_id AND x.jawaban->>'balasan' = h.id::text)
+         ORDER BY h.tanggal DESC, h.dibuat DESC LIMIT 1",
+    )
+    .bind(ruang_id)
+    .bind(kasus_id)
+    .fetch_optional(tx)
+    .await?;
+    Ok(
+        baris.and_then(|(keputusan_id, kutipan, tanggal, ragu, dua)| {
+            (ragu || dua).then_some(Menggantung {
+                keputusan_id,
+                kutipan,
+                tanggal,
+                pilih_kasus: !ragu,
+            })
+        }),
+    )
 }
 
 /// Membaca pesan baru dengan pola kata. Hanya untuk mode tanpa AI (R4).

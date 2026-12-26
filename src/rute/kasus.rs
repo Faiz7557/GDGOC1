@@ -46,6 +46,24 @@ pub(crate) fn tanggal(teks: &str) -> String {
 
 /// Teks persis App Flow 4.4.
 async fn pertanyaan(tx: &mut PgConnection, ruang: &Ruang, k: &Value) -> Result<Value, Galat> {
+    if k["status"] == "terkirim" || k["status"] == "tanpa_jawaban" {
+        let id = uuid(k["id"].as_str().unwrap_or(""))?;
+        let Some(b) = kasus::balasan_menggantung(tx, ruang.id, id).await? else {
+            return Ok(Value::Null);
+        };
+        let (teks, cara) = if b.pilih_kasus {
+            (
+                "Pesanan ini punya dua tagihan terkirim. Balasan ini untuk yang mana?",
+                "pilih_kasus",
+            )
+        } else {
+            ("Apa arti balasan platform ini?", "pilih_arti_balasan")
+        };
+        return Ok(json!({
+            "teks": teks, "cara": cara, "keputusan_id": b.keputusan_id.to_string(),
+            "kutipan": b.kutipan, "tanggal": b.tanggal.to_string(),
+        }));
+    }
     if k["status"] != "ditahan" {
         return Ok(Value::Null);
     }
@@ -194,6 +212,7 @@ struct Jawab {
     angka_benar: Option<bool>,
     bukti_dilampirkan: Option<bool>,
     belum_masuk: Option<bool>,
+    balasan_ini: Option<bool>,
 }
 
 /// Tepat satu jawaban, bertipe boolean.
@@ -209,6 +228,7 @@ fn baca_jawab(badan: &[u8]) -> Result<Jawab, Galat> {
             "angka_benar" if nilai == Some(true) => j.angka_benar = nilai,
             "belum_masuk" if nilai == Some(true) => j.belum_masuk = nilai,
             "bukti_dilampirkan" if nilai == Some(true) => j.bukti_dilampirkan = nilai,
+            "balasan_ini" if nilai == Some(true) => j.balasan_ini = nilai,
             _ => return Err(salah()),
         }
     }
@@ -223,31 +243,41 @@ pub async fn jawab(
 ) -> Result<Json<Value>, Galat> {
     ubah_kasus!(k, ruang, id, |tx, kasus| {
         let j = baca_jawab(&badan)?;
-        let ditanya = if j.tetap_ajukan.is_some() {
-            "pilihan_lewat_tenggat"
-        } else if j.angka_benar.is_some() {
-            "cek_laporan"
-        } else if j.belum_masuk.is_some() {
-            "laporan_pencairan"
+        if j.balasan_ini == Some(true) {
+            let balasan = kasus::balasan_menggantung(&mut tx, ruang.id, kasus.id)
+                .await?
+                .filter(|b| b.pilih_kasus)
+                .ok_or(Galat::StatusTidakSah)?;
+            let jawaban = json!({ "balasan": balasan.keputusan_id.to_string() }).to_string();
+            db::kasus::jawab(&mut tx, ruang.id, kasus.id, &jawaban).await?;
         } else {
-            "bukti_platform"
-        };
-        if kasus.isi.status != "ditahan" || kasus.isi.butuh.as_deref() != Some(ditanya) {
-            return Err(Galat::StatusTidakSah);
-        }
-        let (id, penjual) = (kasus.id, Pelaku::Penjual);
-        if j.tetap_ajukan == Some(false) {
-            let sebab = "tidak diajukan karena lewat tenggat";
-            kasus::pindah(&mut tx, &ruang, id, Status::Ditutup, penjual, sebab).await?;
-        } else if j.tetap_ajukan == Some(true) {
-            db::kasus::jawab(&mut tx, ruang.id, id, r#"{"tetap_ajukan":true}"#).await?;
-        } else if j.angka_benar == Some(true) {
-            db::kasus::jawab(&mut tx, ruang.id, id, r#"{"angka_benar":true}"#).await?;
-        } else if j.belum_masuk == Some(true) {
-            db::kasus::jawab(&mut tx, ruang.id, id, r#"{"belum_masuk":true}"#).await?;
-        } else {
-            let sebab = "bukti sudah dilampirkan";
-            kasus::pindah(&mut tx, &ruang, id, Status::Siap, penjual, sebab).await?;
+            let ditanya = if j.tetap_ajukan.is_some() {
+                "pilihan_lewat_tenggat"
+            } else if j.angka_benar.is_some() {
+                "cek_laporan"
+            } else if j.belum_masuk.is_some() {
+                "laporan_pencairan"
+            } else {
+                "bukti_platform"
+            };
+            if kasus.isi.status != "ditahan" || kasus.isi.butuh.as_deref() != Some(ditanya) {
+                return Err(Galat::StatusTidakSah);
+            }
+            let (id, penjual) = (kasus.id, Pelaku::Penjual);
+            if j.tetap_ajukan == Some(false) {
+                let sebab = "tidak diajukan karena lewat tenggat";
+                kasus::pindah(&mut tx, &ruang, id, Status::Ditutup, penjual, sebab).await?;
+            } else if j.tetap_ajukan == Some(true) {
+                db::kasus::jawab(&mut tx, ruang.id, id, r#"{"tetap_ajukan":true}"#).await?;
+            } else if j.angka_benar == Some(true) {
+                db::kasus::jawab(&mut tx, ruang.id, id, r#"{"angka_benar":true}"#).await?;
+            } else if j.belum_masuk == Some(true) {
+                db::kasus::jawab(&mut tx, ruang.id, id, r#"{"belum_masuk":true}"#).await?;
+            } else {
+                let sebab = "bukti sudah dilampirkan";
+                kasus::pindah(&mut tx, &ruang, id, Status::Siap, penjual, sebab).await?;
+                surat::segarkan(&mut tx, &ruang, id).await?;
+            }
         }
     })
 }
@@ -410,6 +440,31 @@ pub async fn kirim_sendiri(
     let balasan = detail(&mut tx, &ruang, id).await?;
     tx.commit().await?;
     Ok(Json(balasan))
+}
+
+pub async fn berkas_sengketa(
+    State(k): State<Keadaan>,
+    ruang: Ruang,
+    Path(id): Path<String>,
+) -> Result<Response, Galat> {
+    let id = uuid(&id)?;
+    let mut db = k.db.acquire().await?;
+    let (nama, isi) = surat::berkas_sengketa(&mut db, ruang.id, id).await?;
+    Ok((
+        [
+            (
+                header::CONTENT_TYPE,
+                "text/plain; charset=utf-8".to_string(),
+            ),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{nama}\""),
+            ),
+            (header::CACHE_CONTROL, "no-store".into()),
+        ],
+        isi,
+    )
+        .into_response())
 }
 
 /// Tipe ditentukan dari isinya; header kiriman peramban tidak dipercaya.

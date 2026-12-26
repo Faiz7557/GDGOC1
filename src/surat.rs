@@ -177,6 +177,81 @@ fn kutipan(teks: &str) -> String {
     t
 }
 
+/// Ringkasan, bukan bunyi naskahnya (R25).
+const RINGKASAN_SENGKETA: &str = "\
+Pasal 10: platform wajib menyediakan layanan pengaduan dan mekanisme penyelesaian sengketa bagi \
+pedagang, dengan lebih dari satu kanal elektronik aktif, waktu tanggap yang diumumkan dan \
+dipatuhi, serta dokumentasi pengaduan.
+Pasal 11: sengketa diutamakan selesai lewat musyawarah untuk mufakat; bila tidak tercapai, lewat \
+mekanisme sesuai peraturan perundang-undangan.
+Pasal 14: biaya diberitahukan transparan dan perubahannya harus disetujui pedagang. Pedagang \
+berhak mengajukan keberatan tertulis atas perubahan sepihak, pengenaan biaya, penalti, atau hal \
+yang tidak disepakati. Platform wajib menanggapi paling lambat 14 hari kerja; bila tidak, \
+keberatan dianggap diterima secara administratif dan dapat dipakai sebagai dasar upaya \
+penyelesaian sengketa.";
+
+/// Berkas teks untuk penjual (TRD 6.7), beserta nama berkasnya. `TidakAda` sebelum platform
+/// pernah diam atau menolak.
+pub async fn berkas_sengketa(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    kasus_id: Uuid,
+) -> Result<(String, String), Galat> {
+    let rincian = db::kasus::rincian(tx, ruang_id, kasus_id).await?;
+    let riwayat = rincian["riwayat"].as_array().ok_or(Galat::Gangguan)?;
+    if !riwayat
+        .iter()
+        .any(|r| r["ke"] == "tanpa_jawaban" || r["ke"] == "ditolak_platform")
+    {
+        return Err(Galat::TidakAda);
+    }
+    let nomor = rincian["nomor_pesanan"].as_str();
+    let kejadian = db::surat::kejadian(tx, ruang_id, kasus_id).await?;
+    let surat = db::surat::terkirim(tx, ruang_id, kasus_id).await?;
+
+    let mut isi = format!(
+        "Berkas sengketa, {}\n\nUrutan kejadian\n",
+        nomor.map_or_else(|| "PPh 22 Agustus 2026".into(), |n| format!("pesanan {n}"))
+    );
+    for (hari, apa, teks) in kejadian {
+        let teks = teks.map_or_else(String::new, |t| format!(": \"{}\"", kutipan(&t)));
+        isi += &format!("- {} - {apa}{teks}\n", tanggal(&hari.to_string()));
+    }
+    isi += "\nSurat yang dikirim\n";
+    for s in surat {
+        isi += &format!("\n{s}");
+    }
+    isi += "\nDaftar bukti\n";
+    for b in rincian["bukti"].as_array().ok_or(Galat::Gangguan)? {
+        let teks = |nama: &str| rapikan(b[nama].as_str().unwrap_or(""));
+        isi += &match b["jenis"].as_str() {
+            Some("laporan") => format!(
+                "- {}, sheet {}, baris {}: {} {}\n",
+                teks("laporan"),
+                teks("sheet"),
+                b["baris"],
+                teks("kolom"),
+                Rupiah(b["rupiah"].as_i64().unwrap_or(0)),
+            ),
+            Some("pesan") => format!(
+                "- Pesan platform tanggal {}: \"{}\"\n",
+                tanggal(&teks("tanggal")),
+                kutipan(&teks("kutipan"))
+            ),
+            _ => format!("- Foto tersimpan di aplikasi ({})\n", teks("foto")),
+        };
+    }
+    isi += &format!(
+        "\nRingkasan isi pasal Permendag 19/2026 (bukan bunyi naskah, dicek {})\n{}\n{}\n",
+        tanggal(PASAL_14.dicek),
+        RINGKASAN_SENGKETA,
+        PASAL_14.tautan.unwrap_or("")
+    );
+    // Nomor pesanan dibatasi huruf, angka, dan tanda hubung oleh database.
+    let nama = format!("berkas-sengketa-{}.txt", nomor.unwrap_or("pph-agustus"));
+    Ok((nama, isi))
+}
+
 /// SHA-256 atas tiap bagian yang diawali panjangnya, supaya batas antarbagian tidak bisa digeser.
 pub fn sidik(kasus_id: Uuid, versi: i16, cara: &str, nominal: Rupiah, isi: &str) -> [u8; 32] {
     let mut h = Sha256::new();
