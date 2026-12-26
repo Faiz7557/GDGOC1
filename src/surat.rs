@@ -159,19 +159,17 @@ pub(crate) fn saring(teks: &str) -> Option<Cela> {
                     .iter()
                     .any(|a| verba.ends_with(a));
             let sisa = &k[i + 1..];
-            let depan = sisa
-                .iter()
-                .position(|k| k == "ke" || k == "kepada")
-                .or_else(|| {
-                    (tanpa_objek && sisa.first().is_some_and(|k| k == "pada")).then_some(0)
-                });
-            let Some(j) = depan.filter(|_| lapor) else {
+            let ke = sisa.iter().position(|k| k == "ke" || k == "kepada");
+            // "lapor pada kesempatan ini" bukan tujuan, jadi "pada" hanya dinilai dari isinya.
+            let pada = ke.is_none() && tanpa_objek && sisa.first().is_some_and(|k| k == "pada");
+            let Some(j) = ke.or(pada.then_some(0)).filter(|_| lapor) else {
                 return false;
             };
             let tujuan = &sisa[j + 1..];
-            tujuan.iter().any(luar)
+            tujuan.iter().any(|k| luar(k) || pada && k == "lembaga")
                 // "laporan" itu kata benda; tujuannya hanya dinilai bila jelas pihak luar.
-                || verba != "laporan"
+                || !pada
+                    && verba != "laporan"
                     && tujuan
                         .iter()
                         .find(|k| *k != "pihak")
@@ -874,6 +872,7 @@ mod uji {
             "Kami melapor kepada customer service.",
             "Sesuai laporan, paket dikirim ke kota lain.",
             "Kami melaporkan selisih pada pesanan ini.",
+            "Kami ingin lapor pada kesempatan ini.",
         ] {
             assert_eq!(saring(teks), None, "{teks}");
         }

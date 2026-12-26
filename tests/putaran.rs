@@ -1380,9 +1380,14 @@ async fn balas_platform(db: &PgPool, ruang: &Ruang, teks: &str, otak: &Otak) {
 
 #[sqlx::test]
 async fn balasan_memihak_sesudah_kiriman_tidak_hilang(db: PgPool) {
+    let ajakan = "toko Anda. Anda dapat mengajukan banding bila keberatan";
+    let tanpa_kata = "toko Anda. Anda dapat mengajukan banding bila tidak setuju";
     for (arah, jenis, akhir) in [
         ("toko Anda", "banding_disetujui", "dijanjikan"),
         ("pembeli", "banding_ditolak", "ditolak_platform"),
+        // R53: ajakan di catatan kaki tidak menggeser jawaban atas surat.
+        (ajakan, "banding_disetujui", "dijanjikan"),
+        (tanpa_kata, "banding_disetujui", "dijanjikan"),
     ] {
         let ruang = contoh_terbaca(&db).await;
         let id = kirimkan(&db, &ruang, "SIM-1001").await;

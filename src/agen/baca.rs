@@ -624,7 +624,7 @@ pub fn periksa_entri(teks: &str, tanggal: NaiveDate, e: Entri, dikirim: &HashSet
         .filter(|k| lingkup.contains(k))
         .collect();
 
-    // R52: pokok kalimat memihak ditentukan kode, apa pun pokok yang dikarang AI.
+    // R53: pokok kalimat memihak ditentukan kode, apa pun pokok yang dikarang AI.
     let vonis_kutipan: Vec<Vonis> = milik.iter().flat_map(|k| vonis(k)).collect();
     let tanpa_pokok = !vonis_kutipan.is_empty()
         && vonis_kutipan
@@ -639,14 +639,14 @@ pub fn periksa_entri(teks: &str, tanggal: NaiveDate, e: Entri, dikirim: &HashSet
                 .collect::<Vec<_>>()
         })
         .collect();
-    let pokok = ["keberatan", "banding", "klaim"]
-        .into_iter()
-        .find(|p| disebut.contains(p))
-        // Sesudah surat dikirim, yang dijawab platform adalah keberatan itu.
-        .unwrap_or_else(|| match &nomor {
-            Some(n) if dikirim.contains(n) => "keberatan",
-            _ => "banding",
-        });
+    let pokok = match &nomor {
+        // R53: sesudah surat dikirim, yang dijawab platform adalah keberatan itu.
+        Some(n) if dikirim.contains(n) => "keberatan",
+        _ => ["keberatan", "banding", "klaim"]
+            .into_iter()
+            .find(|p| disebut.contains(p))
+            .unwrap_or("banding"),
+    };
     let arti = match e.jenis {
         j if !diputuskan(j) || !tanpa_pokok => j,
         j => {
