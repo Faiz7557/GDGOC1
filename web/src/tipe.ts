@@ -29,6 +29,7 @@ export type Ringkasan = {
   angka: { bisa_ditagih: number; sedang_ditagih: number; kembali: number; butuh_jawaban: number }
   kasus: Kasus[]
   jalan: { id: string; jenis: string; status: string } | null
+  jalan_periksa: { id: string; status: string } | null
   mode: 'kosong' | 'contoh' | 'sendiri'
   mode_ai: boolean
   hari_ini: string

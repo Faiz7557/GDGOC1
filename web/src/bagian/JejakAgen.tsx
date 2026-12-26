@@ -34,7 +34,7 @@ function Tunggu({ detik }: { detik: number }) {
 }
 
 export function JejakAgen({ data, tampil, utama, muatUlang, gagal }: Props) {
-  const aktif = data.jalan && data.jalan.jenis !== 'kirim' ? data.jalan : null
+  const aktif = data.jalan_periksa
   const [langkah, setLangkah] = useState<Langkah[]>([])
   const [rencana, setRencana] = useState<string[]>([])
   const [bekerja, setBekerja] = useState(false)
@@ -144,7 +144,7 @@ export function JejakAgen({ data, tampil, utama, muatUlang, gagal }: Props) {
 
   useEffect(() => {
     // Toko contoh diulang: jejaknya ikut hilang.
-    if (!data.jalan) {
+    if (!aktif) {
       henti.current?.abort()
       henti.current = null
       setBekerja(false)
@@ -154,7 +154,7 @@ export function JejakAgen({ data, tampil, utama, muatUlang, gagal }: Props) {
     } else if (diganti.current) return
     else if (aktif?.status === 'jalan') jalankan(aktif.id)
     else if (aktif?.status === 'selesai' && !banyak.current) riwayat(aktif.id).catch(lapor)
-  }, [aktif?.id, !data.jalan, segar])
+  }, [aktif?.id, segar])
 
   const lanjutkan = tertunda ?? (aktif?.status === 'jalan' ? aktif.id : undefined)
   const terganti = galat?.kode === 'jalan_diganti'

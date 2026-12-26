@@ -4,7 +4,7 @@ const ringkasan = (ubah: object = {}) => ({
   jumlah_pesanan: 15,
   angka: { bisa_ditagih: 1000, sedang_ditagih: 0, kembali: 0, butuh_jawaban: 0 },
   kasus: [] as object[],
-  jalan: null as object | null,
+  jalan_periksa: null as object | null,
   mode: 'contoh',
   mode_ai: true,
   hari_ini: '2026-12-28',
@@ -22,7 +22,7 @@ for (const [status, tampil, periksa] of [
   ['selesai', tidakAda, 0],
 ] as const) {
   test(`mode AI tanpa kasus, jalan ${status}`, async ({ page }) => {
-    await tiru(page, { jalan: { id: 'j', status } })
+    await tiru(page, { jalan_periksa: { id: 'j', status } })
     await page.goto('/')
     await expect(page.getByText(tampil)).toBeVisible()
     await expect(page.getByText(tidakAda)).toHaveCount(status === 'selesai' ? 1 : 0)

@@ -112,7 +112,7 @@ test('muat ulang halaman saat agen bekerja', async () => {
     '**/api/ruang',
     async (r) => {
       const d = await (await r.fetch()).json()
-      await r.fulfill({ json: { ...d, jalan: { ...d.jalan, status: 'jalan' } } })
+      await r.fulfill({ json: { ...d, jalan_periksa: { ...d.jalan_periksa, status: 'jalan' } } })
     },
     { times: 1 },
   )
@@ -227,6 +227,13 @@ test('aliran kirim terpotong: jejak di halaman kasus tetap utuh', async () => {
   await setuju.click()
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Terkirim')
   await expect(jejak().getByRole('listitem')).toHaveText([/^Mengirim surat/, /^Selesai/])
+})
+
+test('sesudah surat dikirim, meja kerja tetap menampilkan jejak pemeriksaan', async () => {
+  await page.goto('/')
+  await expect(page.getByTestId('bisa-ditagih')).toBeVisible()
+  await expect(langkah().first()).toContainText('Menyusun rencana')
+  await selesai()
 })
 
 test('galat simulasi tampil di panelnya', async () => {

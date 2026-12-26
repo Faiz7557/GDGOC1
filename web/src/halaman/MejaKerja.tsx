@@ -27,8 +27,8 @@ export function MejaKerja({ data, sibuk, ulang, hapus, jalankan, muatUlang, gaga
   const { angka, kasus } = data
   const contoh = data.mode === 'contoh'
   // Mode AI: tanpa kasus baru berarti "tidak ada" setelah pemeriksaannya selesai.
-  const belumTuntas = data.mode_ai && !kasus.length && data.jumlah_pesanan > 0 && data.jalan?.status !== 'selesai'
-  const diperiksa = belumTuntas && data.jalan?.status === 'jalan'
+  const belumTuntas = data.mode_ai && !kasus.length && data.jumlah_pesanan > 0 && data.jalan_periksa?.status !== 'selesai'
+  const diperiksa = belumTuntas && data.jalan_periksa?.status === 'jalan'
   const belumDiperiksa = belumTuntas && !diperiksa
   const tidakAda = !belumTuntas && data.jumlah_pesanan > 0 && kasus.every((k) => k.status === 'tidak_ditagih')
 
