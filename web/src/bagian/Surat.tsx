@@ -4,7 +4,9 @@ import type { Detail, Surat as IsiSurat } from '../tipe'
 import { tulisTanggal } from './DaftarKasus'
 import { Rupiah } from './Rupiah'
 
-export type Aksi = { sibuk: boolean; kerja: (aksi: () => Promise<string | void>) => void }
+/** Fungsi: kabarnya baru bisa disusun sesudah status dari server terbaca. */
+export type Kabar = string | void | ((k: Detail) => string)
+export type Aksi = { sibuk: boolean; kerja: (aksi: () => Promise<Kabar>) => void }
 
 type Props = Aksi & {
   k: Detail
@@ -14,6 +16,7 @@ type Props = Aksi & {
   peringatan: ReactNode
   setujui: (s: IsiSurat) => void
   jangan: () => void
+  kabari: (teks: string) => void
 }
 
 /** Bukti utama diambil dari isi surat sendiri, sesudah narasi, supaya tidak bisa berbeda dari yang disetujui. */
@@ -22,16 +25,17 @@ function buktiUtama(ekor: string) {
   return pesan ? pesan[1] : /^Rincian dari laporan:\n- (.*)$/m.exec(ekor)?.[1]
 }
 
-export function Surat({ k, s, hariIni, sibuk, basi, kerja, peringatan, setujui, jangan }: Props) {
+export function Surat({ k, s, hariIni, sibuk, basi, kerja, peringatan, setujui, jangan, kabari }: Props) {
   const [narasi, setNarasi] = useState(s.narasi)
   const [dikirim, setDikirim] = useState(hariIni)
   const [lengkap, setLengkap] = useState(false)
   const [terpotong, setTerpotong] = useState(false)
   const kutipan = useRef<HTMLQuoteElement>(null)
 
-  const posisi = s.isi.indexOf(s.narasi)
-  const kepala = s.isi.slice(0, posisi).trim()
-  const ekor = s.isi.slice(posisi + s.narasi.length).trim()
+  // Dengan baris kosong pengapitnya: kata-kata narasi bisa juga ada di kepala surat.
+  const [kepala, ekor] = s.isi.split(`\n\n${s.narasi}\n\n`).map((b) => b.trim())
+  // `siap` lagi sesudah dikirim: surat ini sudah terpakai, yang boleh disetujui cuma versi lanjutannya.
+  const baru = k.status === 'siap' && !s.kiriman
   const kepada = /^Kepada: (.*)$/m.exec(kepala)?.[1]
   const berubah = narasi !== s.narasi
   const tertahan = sibuk || berubah || basi
@@ -59,15 +63,12 @@ export function Surat({ k, s, hariIni, sibuk, basi, kerja, peringatan, setujui, 
       return 'Versi baru disimpan.'
     })
 
+  // Tanpa `kerja`: memuat ulang akan mengganti surat yang sedang ditinjau.
   const salin = () =>
-    kerja(async () => {
-      try {
-        await navigator.clipboard.writeText(s.isi)
-      } catch {
-        return 'Tidak bisa menyalin otomatis. Pakai tombol Unduh.'
-      }
-      return 'Surat disalin.'
-    })
+    navigator.clipboard.writeText(s.isi).then(
+      () => kabari('Surat disalin.'),
+      () => kabari('Tidak bisa menyalin otomatis. Pakai tombol Unduh.'),
+    )
 
   const unduh = () => {
     const a = document.createElement('a')
@@ -89,7 +90,7 @@ export function Surat({ k, s, hariIni, sibuk, basi, kerja, peringatan, setujui, 
           </p>
         )}
         {/* Yang sudah disetujui dikunci: draf di layar tidak boleh beda dari yang akan dikirim. */}
-        {k.status === 'siap' ? (
+        {baru ? (
           <div className="kertas">
             <p>{kepala}</p>
             <label>
@@ -108,7 +109,7 @@ export function Surat({ k, s, hariIni, sibuk, basi, kerja, peringatan, setujui, 
         )}
       </section>
 
-      {k.status === 'siap' && (
+      {baru && (
         <section aria-label="Ringkasan izin" className="izin">
           <dl>
             <dt>Kamu menagih</dt>
@@ -147,6 +148,12 @@ export function Surat({ k, s, hariIni, sibuk, basi, kerja, peringatan, setujui, 
                       surat_id: s.id,
                       sidik: s.sidik,
                       tanggal: dikirim,
+                    }).catch((g: GalatApi) => {
+                      if (g.kode !== 'masukan_salah') throw g
+                      throw new GalatApi(
+                        g.kode,
+                        'Tanggal tidak diterima: pilih hari ini atau sebelumnya, tetapi tidak boleh sebelum surat ini disusun atau sebelum kiriman terakhir.',
+                      )
                     })
                     return 'Ditandai terkirim.'
                   })

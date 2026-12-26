@@ -6,7 +6,7 @@ import { KETERANGAN, tulisTanggal } from '../bagian/DaftarKasus'
 import { Pertanyaan } from '../bagian/Pertanyaan'
 import { Rupiah } from '../bagian/Rupiah'
 import { Status } from '../bagian/Status'
-import { Surat } from '../bagian/Surat'
+import { Surat, type Kabar } from '../bagian/Surat'
 import { MEREK } from '../merek'
 import type { Detail, Ringkasan, Surat as IsiSurat } from '../tipe'
 
@@ -26,22 +26,32 @@ export function Kasus({ id, data, muatUlang, gagal }: Props) {
   const [kabar, setKabar] = useState('')
   const [sibuk, setSibuk] = useState(false)
   const [sorot, setSorot] = useState(false)
-  const [jalanId, setJalanId] = useState(
-    data.jalan?.jenis === 'kirim' && data.jalan.status === 'jalan' ? data.jalan.id : null,
-  )
+  const [jalanBaru, setJalanBaru] = useState<string | null>(null)
+  const berjalanDi = data.jalan?.status === 'jalan' ? data.jalan : null
+  const jalanKirim = berjalanDi?.jenis === 'kirim' ? berjalanDi.id : null
+  const jalanPeriksa = berjalanDi && berjalanDi.jenis !== 'kirim' ? berjalanDi.id : null
+  const jalanId = jalanKirim ?? jalanBaru
+  const henti = useRef(new AbortController())
   const [jejak, setJejak] = useState<string[]>([])
   const [alasanUntuk, setAlasanUntuk] = useState<'tutup' | 'buka'>('tutup')
   const dialog = useRef<HTMLDialogElement>(null)
   const berjalan = useRef(false)
   const judul = useRef<HTMLHeadingElement>(null)
 
-  const muat = async () => setK(await api<Detail>('GET', `/kasus/${id}`))
+  const muat = async () => {
+    const baru = await api<Detail>('GET', `/kasus/${id}`)
+    setK(baru)
+    return baru
+  }
+  const segarkan = () => muatUlang().then(muat)
   const tulis = (g: GalatApi) => (g.kode === 'ruang_dihapus' ? gagal(g) : setGalat(g))
 
   useEffect(() => {
-    muat().catch(tulis)
+    // Ringkasan juga: jalan yang sedang berjalan harus yang terbaru.
+    segarkan().catch(tulis)
     // Jalan kirim yang tertinggal sesudah suratnya terkirim akan menahan persetujuan berikutnya.
-    if (jalanId && !data.kasus.some((x) => x.status === 'disetujui')) alir(jalanId, () => {}).catch(tulis)
+    if (jalanKirim && !data.kasus.some((x) => x.status === 'disetujui')) alir(jalanKirim, () => {}).catch(tulis)
+    return () => henti.current.abort()
   }, [])
 
   const ada = !!k
@@ -53,7 +63,7 @@ export function Kasus({ id, data, muatUlang, gagal }: Props) {
     if (sorot) document.querySelector<HTMLElement>('.bukti [aria-current]')?.focus()
   }, [sorot])
 
-  async function kerja(aksi: () => Promise<string | void>) {
+  async function kerja(aksi: () => Promise<Kabar>) {
     if (berjalan.current) return
     berjalan.current = true
     setSibuk(true)
@@ -63,13 +73,15 @@ export function Kasus({ id, data, muatUlang, gagal }: Props) {
       const hasil = await aksi()
       // Ringkasan dulu: dalam mode tanpa AI, GET /ruang yang membaca data baru dan memperbarui kasus.
       await muatUlang()
-      await muat()
-      setKabar(hasil || '')
+      const baru = await muat()
+      setKabar((typeof hasil === 'function' ? hasil(baru) : hasil) || '')
     } catch (e) {
       const g = e as GalatApi
+      setKabar('')
       tulis(g)
       // `surat_berubah` sengaja tidak dimuat ulang: versi baru hanya tampil bila penjual memintanya.
-      if (g.kode === 'sudah_terkirim' || g.kode === 'status_tidak_sah') await muat().catch(tulis)
+      if (['sudah_terkirim', 'status_tidak_sah', 'susun'].includes(g.kode)) await segarkan().catch(tulis)
+      if (g.kode === 'agen_sedang_jalan') await muatUlang().catch(tulis)
     }
     berjalan.current = false
     setSibuk(false)
@@ -87,28 +99,40 @@ export function Kasus({ id, data, muatUlang, gagal }: Props) {
     if (hasil === 'galat') setGalat(new GalatApi('kirim', pesan))
   }
 
+  const kabarKirim = (k: Detail) => (k.status === 'terkirim' ? 'Surat terkirim.' : 'Surat belum terkirim.')
+
   const setujui = (s: IsiSurat) =>
     kerja(async () => {
       const { jalan_id } = await api<{ jalan_id: string }>('POST', `/kasus/${id}/setujui`, {
         surat_id: s.id,
         sidik: s.sidik,
       })
-      setJalanId(jalan_id)
+      setJalanBaru(jalan_id)
       // Izin sudah tersimpan; terkirim atau tidaknya baru dikatakan oleh server sesudah ini.
       setK((lama) => lama && { ...lama, status: 'disetujui' })
       await kirim(jalan_id)
+      return kabarKirim
     })
 
   const susun = () =>
     kerja(async () => {
       setKabar('Menyusun surat…')
-      const { id: jalan } = await api<{ id: string }>('POST', '/jalan', {})
+      const jalan = jalanPeriksa ?? (await api<{ id: string }>('POST', '/jalan', {})).id
       let pesan = ''
-      const hasil = await alir(jalan, (nama, isi) => {
-        if (nama === 'langkah') setKabar(`${isi.judul}…`)
-        if (nama === 'galat') pesan = isi.pesan
-      })
-      if (hasil !== 'selesai') throw new GalatApi('susun', pesan || 'Terputus. Tekan "Susun surat" lagi.')
+      const sinyal = henti.current.signal
+      const hasil = await alir(
+        jalan,
+        (nama, isi) => {
+          if (nama === 'langkah') setKabar(`${isi.judul}…`)
+          if (nama === 'lanjut' && isi.tunggu) setKabar(`AI menunggu giliran, lanjut dalam ${isi.tunggu} detik.`)
+          if (nama === 'galat') pesan = isi.pesan
+        },
+        sinyal,
+      )
+      if (sinyal.aborted) return
+      if (hasil !== 'selesai') throw new GalatApi('susun', pesan || 'Terputus sebelum surat selesai disusun.')
+      return (k: Detail) =>
+        k.surat ? 'Surat disusun.' : 'Pemeriksaan selesai, tetapi surat untuk kasus ini belum tersusun.'
     })
 
   const tanyaAlasan = (untuk: 'tutup' | 'buka') => {
@@ -136,7 +160,8 @@ export function Kasus({ id, data, muatUlang, gagal }: Props) {
   const aksi = { sibuk, kerja }
   const jangan = () => tanyaAlasan('tutup')
   const tanya = k?.status === 'ditahan' && k.pertanyaan
-  const galatDiBawah = k?.status === 'siap' && !!k.surat
+  const terpakai = k?.status === 'siap' && !!k.surat?.kiriman
+  const galatDiBawah = k?.status === 'siap' && !!k.surat && !terpakai
 
   return (
     <>
@@ -178,7 +203,12 @@ export function Kasus({ id, data, muatUlang, gagal }: Props) {
                       type="button"
                       className="utama"
                       aria-disabled={sibuk}
-                      onClick={() => kerja(() => kirim(jalanId))}
+                      onClick={() =>
+                        kerja(async () => {
+                          await kirim(jalanId)
+                          return kabarKirim
+                        })
+                      }
                     >
                       Lanjutkan
                     </button>
@@ -207,7 +237,7 @@ export function Kasus({ id, data, muatUlang, gagal }: Props) {
                 Keberatanmu dianggap diterima secara administratif. Uangnya belum tentu otomatis kembali.
               </p>
             )}
-            {k.status === 'tanpa_jawaban' && k.surat && (
+            {(k.status === 'tanpa_jawaban' || terpakai) && k.surat && (
               <button
                 type="button"
                 aria-disabled={sibuk}
@@ -251,21 +281,23 @@ export function Kasus({ id, data, muatUlang, gagal }: Props) {
                     peringatan={galatDiBawah && peringatan}
                     setujui={setujui}
                     jangan={jangan}
+                    kabari={setKabar}
                     {...aksi}
                   />
                 )}
                 {k.status === 'siap' && !k.surat && (
                   <div className="kotak">
                     <p>Surat belum disusun.</p>
+                    {data.mode_ai && <p>AI memeriksa semua kasus, bukan hanya ini, dan memakai jatah harian.</p>}
                     <button type="button" className="utama" aria-disabled={sibuk} onClick={susun}>
-                      Susun surat
+                      {jalanPeriksa ? 'Lanjutkan' : data.mode_ai ? 'Periksa laporan dan susun surat' : 'Susun surat'}
                     </button>
                   </div>
                 )}
               </div>
             </div>
 
-            {['ditahan', 'menunggu', 'disetujui'].includes(k.status) || (k.status === 'siap' && !k.surat) ? (
+            {['ditahan', 'menunggu', 'disetujui'].includes(k.status) || (k.status === 'siap' && (!k.surat || terpakai)) ? (
               <button type="button" aria-disabled={sibuk} onClick={() => !sibuk && jangan()}>
                 Jangan tagih
               </button>

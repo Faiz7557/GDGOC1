@@ -3,6 +3,8 @@ import { defineConfig } from '@playwright/test'
 export default defineConfig({
   testDir: 'e2e',
   workers: 1,
+  // Pelaksana lain membangun di mesin yang sama; mengecilkan foto dan unggah bisa lebih dari 5 detik.
+  expect: { timeout: 20_000 },
   use: { baseURL: 'http://localhost:4173', channel: 'msedge' },
   webServer: [
     {

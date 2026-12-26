@@ -20,7 +20,7 @@ export function Pertanyaan({ k, hariIni, modeAi, sibuk, kerja, peringatan, tutup
     })
   const disetujui = [...k.bukti].reverse().find((b) => b.arti?.endsWith('_disetujui'))
 
-  const pilihBerkas = (label: string, accept: string, kirim: (b: File) => Promise<unknown>) => (
+  const pilihBerkas = (label: string, accept: string, kirim: (b: File) => Promise<string | void>) => (
     <label>
       {label}
       <input
@@ -31,7 +31,7 @@ export function Pertanyaan({ k, hariIni, modeAi, sibuk, kerja, peringatan, tutup
         onChange={(e) => {
           const berkas = e.target.files![0]
           e.target.value = ''
-          if (berkas) kerja(async () => void (await kirim(berkas)))
+          if (berkas) kerja(() => kirim(berkas))
         }}
       />
     </label>
@@ -47,7 +47,9 @@ export function Pertanyaan({ k, hariIni, modeAi, sibuk, kerja, peringatan, tutup
     pilihBerkas('Berkas laporan (.xlsx)', '.xlsx', (b) => {
       const badan = new FormData()
       badan.append('berkas', b)
-      return api('POST', '/laporan', badan)
+      return api<{ peringatan: { pesan: string }[] }>('POST', '/laporan', badan).then((b) =>
+        b.peringatan.map((p) => p.pesan).join(' '),
+      )
     })
 
   function kirimPesan(e: FormEvent<HTMLFormElement>) {
@@ -98,26 +100,32 @@ export function Pertanyaan({ k, hariIni, modeAi, sibuk, kerja, peringatan, tutup
             ))}
           </div>
         )
-      case 'isi_angka':
-        return (
-          disetujui && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                const angka = String(new FormData(e.currentTarget).get('nominal')).replaceAll('.', '')
-                koreksi(disetujui.keputusan_id!, disetujui.arti!, Number(angka))
-              }}
-            >
-              <label>
-                Rupiah yang disetujui
-                <input name="nominal" inputMode="numeric" pattern="[0-9.]*" required />
-              </label>
-              <button className="utama" aria-disabled={sibuk}>
-                Simpan angka
-              </button>
-            </form>
+      case 'isi_angka': {
+        const id = p.keputusan_id ?? disetujui?.keputusan_id
+        if (!id)
+          return (
+            <p>
+              Pesan persetujuannya tidak ditemukan. Koreksi arti pesannya di halaman <a href="#data">Data</a>.
+            </p>
           )
+        return (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              const angka = String(new FormData(e.currentTarget).get('nominal')).replaceAll('.', '')
+              koreksi(id, disetujui?.arti ?? `${pokok}_disetujui`, Number(angka))
+            }}
+          >
+            <label>
+              Rupiah yang disetujui
+              <input name="nominal" inputMode="numeric" pattern="[0-9.]*" required />
+            </label>
+            <button className="utama" aria-disabled={sibuk}>
+              Simpan angka
+            </button>
+          </form>
         )
+      }
       case 'unggah_foto':
         return foto('Foto paket di atas timbangan', 'foto_timbangan')
       case 'unggah_laporan':

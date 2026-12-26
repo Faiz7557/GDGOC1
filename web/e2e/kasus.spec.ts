@@ -131,6 +131,7 @@ test('sunting narasi lalu setujui versi baru', async () => {
   await expect(page.getByRole('region', { name: 'Surat' })).toContainText('Terkirim ke platform tiruan')
   await expect(page.getByRole('region', { name: 'Surat' })).toContainText(narasi)
   await expect(page.getByRole('list', { name: 'Jejak agen' })).toContainText('Mengirim surat')
+  await expect(page.getByRole('status').filter({ hasText: 'Surat terkirim.' })).toBeVisible()
   await expect(setujui(page)).toHaveCount(0)
   const kasus = page.url().split('#kasus/')[1]
   const isi = await (await page.request.get(`/api/kasus/${kasus}`)).json()
@@ -311,6 +312,73 @@ test('ruang sendiri: salin, unduh, tandai terkirim', async ({ browser }) => {
   await p.getByRole('button', { name: 'Tandai terkirim' }).click()
   await expect(p.getByRole('region', { name: 'Surat' })).toContainText('Kamu tandai terkirim')
   await p.close()
+})
+
+const ulang = () => page.request.post('/api/ruang/contoh', { headers: { origin: 'http://localhost:4173' } })
+
+async function versiBaruDiTabLain(narasi: string) {
+  const lain = await page.context().newPage()
+  await susun(lain, 'SIM-1001')
+  await lain.getByLabel('Isi surat (bisa diubah)').fill(narasi)
+  await lain.getByRole('button', { name: 'Simpan sebagai versi baru' }).click()
+  await expect(lain.getByRole('status').filter({ hasText: 'Versi baru disimpan.' })).toBeVisible()
+  await lain.close()
+}
+
+test('salin dan unduh tidak mengganti surat yang ditinjau', async () => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await ulang()
+  await susun(page, 'SIM-1001')
+  const kotak = page.getByLabel('Isi surat (bisa diubah)')
+  const lama = await kotak.inputValue()
+  const salin = async () => {
+    await page.evaluate(() => navigator.clipboard.writeText(''))
+    await page.getByRole('button', { name: 'Salin' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Surat disalin.' })).toBeVisible()
+    // Salin yang memuat ulang akan mengganti teksnya sesudah kabar ini.
+    await page.waitForLoadState('networkidle')
+    await expect(kotak).toHaveValue(lama)
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(lama)
+  }
+
+  await versiBaruDiTabLain('Mohon potongan retur ini ditinjau.')
+  await salin()
+
+  await setujui(page).click()
+  await expect(page.getByRole('alert')).toContainText('Surat ini sudah diubah.')
+  await salin()
+  const unduhan = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Unduh' }).click()
+  const berkas = await (await unduhan).createReadStream()
+  expect(Buffer.concat(await berkas.toArray()).toString()).toContain(lama)
+  await page.waitForLoadState('networkidle')
+  await expect(kotak).toHaveValue(lama)
+  await expect(page.getByRole('alert')).toContainText('Surat ini sudah diubah.')
+  await expect(setujui(page)).toHaveAttribute('aria-disabled', 'true')
+})
+
+test('narasi yang mirip kepala surat tidak memecah surat di tempat salah', async () => {
+  await ulang()
+  await susun(page, 'SIM-1001')
+  const kotak = page.getByLabel('Isi surat (bisa diubah)')
+  await kotak.fill('Keberatan atas potongan')
+  await page.getByRole('button', { name: 'Simpan sebagai versi baru' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Versi baru disimpan.' })).toBeVisible()
+  const surat = page.getByRole('region', { name: 'Surat' })
+  await expect(surat).toContainText('Perihal: Keberatan atas potongan, pesanan SIM-1001')
+  await expect(surat.locator('.kertas > p').last()).toHaveText(/^Diminta kembali/)
+})
+
+test('tab kedua: surat ini sudah terkirim', async () => {
+  const lain = await page.context().newPage()
+  await susun(lain, 'SIM-1001')
+  await susun(page, 'SIM-1001')
+  await setujui(page).click()
+  await expect(page.getByRole('region', { name: 'Surat' })).toContainText('Terkirim ke platform tiruan')
+  await setujui(lain).click()
+  await expect(lain.getByRole('alert')).toContainText('Surat ini sudah terkirim.')
+  await expect(setujui(lain)).toHaveCount(0)
+  await lain.close()
 })
 
 test('tidak ada pelanggaran CSP di halaman kasus', () => {
