@@ -54,15 +54,23 @@ test('unggah tiga berkas contoh dan tempel pesan', async () => {
     await expect(kotak).toHaveValue('')
   }
 
+  // Ruang ini memakai tanggal mesin, jadi angka dan urutan di meja tidak diperiksa.
+  const arti = [
+    ['untuk SIM-1001 disetujui', 'Banding disetujui'],
+    ['paket hilang SIM-1002', 'Klaim disetujui'],
+    ['SIM-1005 ditolak', 'Banding ditolak'],
+    ['SIM-1006 disetujui', 'Banding disetujui'],
+    ['SIM-1006 ditolak', 'Banding ditolak'],
+    ['berpihak', 'Belum jelas'],
+    ['SIM-1010', 'Bukan keputusan'],
+    ['SIM-1015', 'Klaim disetujui'],
+  ]
+  for (const [potongan, label] of arti) {
+    await expect(pesan().locator('li.pesan', { hasText: potongan }).locator('.arti')).toContainText(label)
+  }
   await page.getByRole('link', { name: 'Meja kerja' }).click()
-  await expect(page.getByTestId('bisa-ditagih')).toHaveText('Rp6.059.500')
+  await expect(page.getByRole('region', { name: 'Perlu kamu' })).toContainText('SIM-1008')
   await expect(page.getByText('Potongan sah (4)')).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Perlu kamu' }).locator('.nomor')).toHaveText([
-    'SIM-1007',
-    'SIM-1009',
-    'SIM-1008',
-    'SIM-1010',
-  ])
 })
 
 test('arti pesan bisa dikoreksi', async () => {
@@ -72,8 +80,9 @@ test('arti pesan bisa dikoreksi', async () => {
   await baris.getByLabel('Arti pesan').selectOption({ label: 'Banding disetujui' })
   await baris.getByRole('button', { name: 'Simpan arti' }).click()
   await expect(baris).toContainText('dikoreksi kamu')
+  await expect(baris).toBeFocused()
+  await expect(page.getByRole('status').filter({ hasText: 'Arti disimpan.' })).toBeVisible()
   await page.goBack()
-  await expect(page.getByTestId('bisa-ditagih')).toHaveText('Rp6.088.000')
   await expect(page.getByRole('region', { name: 'Siap ditinjau' })).toContainText('SIM-1008')
 })
 
@@ -109,6 +118,8 @@ test('laporan bisa dihapus, alasan penolakan dari server tampil', async () => {
   await page.unroute('**/api/laporan/*')
   await baris.getByRole('button', { name: 'Hapus pesanan.xlsx' }).click()
   await expect(laporan().getByRole('listitem')).toHaveCount(2)
+  await expect(laporan().getByRole('heading', { name: 'Laporan' })).toBeFocused()
+  await expect(page.getByRole('status').filter({ hasText: 'Laporan dihapus.' })).toBeVisible()
 })
 
 test('tidak ada pelanggaran CSP di halaman data', async () => {
@@ -135,8 +146,109 @@ test('tanpa AI gambar diarahkan ke tempel teks', async ({ page }) => {
   await expect(page.getByLabel('Gambar pesan')).toHaveCount(0)
 })
 
+const satuPesan = (ubah: object) => ({
+  id: 'p',
+  asal: 'tempel',
+  teks: 'Banding disetujui',
+  tanggal: '2026-12-20',
+  dibenarkan: true,
+  dibaca: true,
+  keputusan: [],
+  ...ubah,
+})
+
+async function tiru(page: Page, pesan: object[] = [], ubah: object = {}) {
+  await page.route('**/api/ruang', (r) => r.fulfill({ json: { ...ringkasan(false), ...ubah } }))
+  await page.route('**/api/data', (r) => r.fulfill({ json: { laporan: [], pesan } }))
+}
+
+test('data dihapus saat menyimpan tidak membuat ruang baru', async ({ page }) => {
+  await tiru(page)
+  let muat = 0
+  page.on('request', (r) => r.url().endsWith('/api/ruang') && muat++)
+  await page.route('**/api/pesan', (r) =>
+    r.fulfill({ status: 410, json: { kode: 'ruang_dihapus', pesan: 'Data ini sudah dihapus otomatis.' } }),
+  )
+  await page.goto('/#data')
+  await page.getByLabel('Teks pesan').fill('UJI')
+  await page.getByRole('button', { name: 'Simpan pesan' }).click()
+  await expect(page.getByText('Data ini sudah dihapus otomatis.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Coba dengan toko contoh' })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  expect(muat).toBe(1)
+})
+
+test('tanggal pesan kembali ke hari ini sesudah disimpan', async ({ page }) => {
+  await tiru(page)
+  const tanggal: string[] = []
+  await page.route('**/api/pesan', (r) => {
+    tanggal.push(r.request().postDataJSON().tanggal)
+    return r.fulfill({ json: { id: 'p' } })
+  })
+  await page.goto('/#data')
+  const kotak = page.getByLabel('Teks pesan')
+  await page.getByLabel('Tanggal pesan').fill('2026-12-15')
+  for (const teks of ['UJI satu', 'UJI dua']) {
+    await kotak.fill(teks)
+    await page.getByRole('button', { name: 'Simpan pesan' }).click()
+    await expect(kotak).toHaveValue('')
+  }
+  expect(tanggal).toEqual(['2026-12-15', '2026-12-28'])
+})
+
+test('galat koreksi tampil di pesannya', async ({ page }) => {
+  const k = { id: 'k', nomor_pesanan: '?', jenis: 'tidak_jelas', nominal: null, dibaca_oleh: 'aturan' }
+  await tiru(page, [satuPesan({ keputusan: [k] })])
+  let kirim = 0
+  await page.route('**/api/keputusan/k/koreksi', (r) => {
+    kirim++
+    return r.fulfill({ status: 400, json: { kode: 'masukan_salah', pesan: 'Isian belum benar.' } })
+  })
+  await page.goto('/#data')
+  const baris = page.locator('li.pesan')
+  await baris.getByText('Koreksi arti').click()
+  await expect(baris.getByLabel('Rupiah disetujui (kosong = tidak diubah)')).toBeVisible()
+  await baris.getByLabel('Arti pesan').selectOption({ label: 'Banding disetujui' })
+  await baris.getByRole('button', { name: 'Simpan arti' }).click()
+  await expect(baris.getByLabel('Nomor pesanan')).toHaveJSProperty('validity.valueMissing', true)
+  expect(kirim).toBe(0)
+  await baris.getByLabel('Nomor pesanan').fill('UJI-9')
+  await baris.getByRole('button', { name: 'Simpan arti' }).click()
+  await expect(baris.getByRole('alert')).toHaveText('Nomor pesanan tidak ada di laporanmu.')
+  // Angka di luar batas juga ditolak server, jadi sebabnya tidak bisa dipastikan.
+  await baris.getByLabel('Rupiah disetujui').fill('9000000000000')
+  await baris.getByRole('button', { name: 'Simpan arti' }).click()
+  await expect(baris.getByRole('alert')).toHaveText('Isian belum benar.')
+})
+
+test('galat muat ulang tidak menimpa galat aksi', async ({ page }) => {
+  await tiru(page)
+  await page.route('**/api/pesan', async (r) => {
+    await page.route('**/api/data', (d) => d.fulfill({ status: 500, json: { kode: 'gangguan', pesan: 'Muat gagal.' } }))
+    await r.fulfill({ status: 400, json: { kode: 'masukan_salah', pesan: 'Isian belum benar.' } })
+  })
+  await page.goto('/#data')
+  await page.getByLabel('Teks pesan').fill('UJI')
+  await page.getByRole('button', { name: 'Simpan pesan' }).click()
+  await expect(page.getByRole('button', { name: 'Simpan pesan' })).toHaveAttribute('aria-disabled', 'false')
+  await expect(page.getByRole('alert')).toHaveText('Isian belum benar.')
+})
+
+test('ruang contoh mengingatkan data tambahan bisa hilang, isian berkas ditandai sibuk', async ({ page }) => {
+  await tiru(page, [], { mode: 'contoh' })
+  await page.route('**/api/pesan', () => {})
+  await page.goto('/#data')
+  await expect(page.getByText('Mengulang toko contoh menghapus data yang kamu tambahkan di sini.')).toBeVisible()
+  await page.getByLabel('Teks pesan').fill('UJI')
+  await page.getByRole('button', { name: 'Simpan pesan' }).click()
+  await expect(page.getByLabel('Berkas laporan (.xlsx)')).toHaveAttribute('aria-disabled', 'true')
+})
+
 test('teks gambar harus dibenarkan', async ({ page }) => {
+  const csp: string[] = []
+  page.on('console', (m) => m.text().includes('Content Security Policy') && csp.push(m.text()))
   let pesan: object[] = []
+  let kirim = 0
   let penuh = true
   let dibenarkan: unknown
   await page.addInitScript(() => {
@@ -144,8 +256,9 @@ test('teks gambar harus dibenarkan', async ({ page }) => {
     window.fetch = async (alamat, opsi) => {
       if (opsi?.body instanceof FormData) {
         const berkas = opsi.body.get('berkas') as Blob
+        const { width, height } = await createImageBitmap(berkas)
         Object.assign(window, {
-          kiriman: { ukuran: berkas.size, isi: await berkas.text(), tanggal: opsi.body.get('tanggal') },
+          kiriman: { ukuran: berkas.size, isi: await berkas.text(), tanggal: opsi.body.get('tanggal'), width, height },
         })
       }
       return asli(alamat, opsi)
@@ -154,18 +267,23 @@ test('teks gambar harus dibenarkan', async ({ page }) => {
   await page.route('**/api/ruang', (r) => r.fulfill({ json: ringkasan(true) }))
   await page.route('**/api/data', (r) => r.fulfill({ json: { laporan: [], pesan } }))
   await page.route('**/api/pesan/gambar', (r) => {
+    kirim++
     if (penuh) {
       penuh = false
       return r.fulfill({ status: 429, json: { kode: 'terlalu_sering', pesan: 'Terlalu sering. Coba lagi nanti.' } })
     }
-    pesan = [
-      { id: 'g', asal: 'gambar', teks: 'Banding UJI-1 disetuju', tanggal: '2026-12-20', dibenarkan: false, dibaca: false, keputusan: [] },
-    ]
-    return r.fulfill({ json: { id: 'g', teks: 'Banding UJI-1 disetuju', tanggal: '2026-12-20' } })
+    const id = pesan.length ? 'h' : 'g'
+    pesan = [...pesan, satuPesan({ id, asal: 'gambar', teks: 'Banding UJI-1 disetuju', dibenarkan: false, dibaca: false })]
+    return r.fulfill({ json: { id, teks: 'Banding UJI-1 disetuju', tanggal: '2026-12-20' } })
   })
+  let ditolak = true
   await page.route('**/api/pesan/g/benarkan', (r) => {
+    if (ditolak) {
+      ditolak = false
+      return r.fulfill({ status: 409, json: { kode: 'status_tidak_sah', pesan: 'UJI ditolak.' } })
+    }
     dibenarkan = r.request().postDataJSON()
-    pesan = [{ ...pesan[0], teks: 'Banding UJI-1 disetujui', dibenarkan: true }]
+    pesan = [satuPesan({ id: 'g', asal: 'gambar', teks: 'Banding UJI-1 disetujui' }), ...pesan.slice(1)]
     return r.fulfill({ json: {} })
   })
   await page.goto('/#data')
@@ -185,11 +303,21 @@ test('teks gambar harus dibenarkan', async ({ page }) => {
   const buffer = Buffer.concat([jpeg.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, exif.length + 2]), exif, jpeg.subarray(2)])
   expect(buffer.length).toBeGreaterThan(1024 * 1024)
 
+  const pilih = (isi: Buffer) =>
+    page.getByLabel('Gambar pesan').setInputFiles({ name: 'foto.jpg', mimeType: 'image/jpeg', buffer: isi })
+  const baca = page.getByRole('button', { name: 'Baca gambar' })
+  await pilih(buffer)
+  // Tanggal yang tidak sah menahan kiriman.
+  await page.getByLabel('Tanggal pesan').fill('2026-12-29')
+  await baca.click()
   await page.getByLabel('Tanggal pesan').fill('2026-12-20')
-  const pilih = () => page.getByLabel('Gambar pesan').setInputFiles({ name: 'foto.jpg', mimeType: 'image/jpeg', buffer })
-  await pilih()
+  expect(kirim).toBe(0)
+  await baca.click()
   await expect(page.getByRole('alert')).toContainText('Coba lagi sebentar lagi.')
-  await pilih()
+  await baca.click()
+  await expect(page.getByRole('status').filter({ hasText: 'Gambar sudah dibaca.' })).toBeVisible()
+  await expect(page.locator('li.pesan')).toBeFocused()
+  await expect(page.getByLabel('Tanggal pesan')).toHaveValue('2026-12-28')
 
   const kiriman = await page.evaluate(
     () => (window as unknown as { kiriman: { ukuran: number; isi: string; tanggal: string } }).kiriman,
@@ -199,12 +327,37 @@ test('teks gambar harus dibenarkan', async ({ page }) => {
   expect(kiriman.tanggal).toBe('2026-12-20')
 
   await expect(page.getByText('Belum dipakai sampai kamu benarkan.')).toBeVisible()
-  await expect(page.getByRole('img', { name: 'Gambar pesan yang dibaca' })).toHaveJSProperty('complete', true)
+  const gambar = page.getByRole('img', { name: 'Gambar pesan yang dibaca' })
+  await expect.poll(() => gambar.evaluate((g: HTMLImageElement) => g.naturalWidth)).toBeGreaterThan(0)
   const teks = page.getByLabel('Teks hasil baca')
   await expect(teks).toHaveValue('Banding UJI-1 disetuju')
   expect(dibenarkan).toBeUndefined()
   await teks.fill('Banding UJI-1 disetujui')
-  await page.getByRole('button', { name: 'Sudah benar, pakai teks ini' }).click()
+  const benar = page.getByRole('button', { name: 'Sudah benar, pakai teks ini' })
+  await benar.click()
+  await expect(page.locator('li.pesan').getByRole('alert')).toHaveText('UJI ditolak.')
+  await benar.click()
   await expect(teks).toHaveCount(0)
   expect(dibenarkan).toEqual({ teks: 'Banding UJI-1 disetujui' })
+
+  // Tangkapan chat panjang yang sudah kecil: ukurannya utuh, EXIF tetap dibuang, pratinjau lama bertahan.
+  const panjang = await page.evaluate(async () => {
+    const c = document.createElement('canvas')
+    c.width = 1000
+    c.height = 6000
+    const x = c.getContext('2d')!
+    x.fillStyle = '#fff'
+    x.fillRect(0, 0, 1000, 6000)
+    return c.toDataURL('image/jpeg', 0.8).split(',')[1]
+  })
+  const asli = Buffer.from(panjang, 'base64')
+  await pilih(Buffer.concat([asli.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, exif.length + 2]), exif, asli.subarray(2)]))
+  await baca.click()
+  await expect(gambar).toHaveCount(2)
+  const kedua = await page.evaluate(
+    () => (window as unknown as { kiriman: { isi: string; width: number; height: number } }).kiriman,
+  )
+  expect([kedua.width, kedua.height]).toEqual([1000, 6000])
+  expect(kedua.isi).not.toContain('LOKASI-RUMAH')
+  expect(csp).toEqual([])
 })

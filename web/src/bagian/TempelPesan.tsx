@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, GalatApi } from '../api'
 import type { Kerja } from '../halaman/Data'
 import type { Keputusan, Pesan, Ringkasan } from '../tipe'
@@ -18,6 +18,8 @@ const ARTI: Record<string, string> = {
 }
 
 const MAKS_FOTO = 1024 * 1024
+// Dibatasi luasnya, bukan sisinya: tangkapan chat yang panjang harus tetap terbaca.
+const MAKS_LUAS = 8_000_000
 
 /** Digambar ulang lewat canvas, jadi EXIF (termasuk lokasi foto) tidak ikut terkirim. */
 async function perkecil(berkas: File) {
@@ -27,8 +29,7 @@ async function perkecil(berkas: File) {
   })
   const kanvas = document.createElement('canvas')
   const x = kanvas.getContext('2d')!
-  for (let sisi = 2000; ; sisi *= 0.8) {
-    const skala = Math.min(1, sisi / Math.max(asli.width, asli.height))
+  for (let skala = Math.min(1, Math.sqrt(MAKS_LUAS / (asli.width * asli.height))); ; skala *= 0.8) {
     kanvas.width = Math.max(1, Math.round(asli.width * skala))
     kanvas.height = Math.max(1, Math.round(asli.height * skala))
     // JPEG tidak punya transparansi; tanpa ini PNG transparan menjadi hitam.
@@ -48,32 +49,47 @@ const isian = (e: FormEvent<HTMLFormElement>) => {
 }
 
 type Aksi = { sibuk: boolean; kerja: Kerja }
-type Props = Aksi & { data: Ringkasan; pesan?: Pesan[]; galat: ReactNode }
+type Peringatan = (kotak: string) => ReactNode
+type Props = Aksi & { data: Ringkasan; pesan?: Pesan[]; peringatan: Peringatan }
 
-export function TempelPesan({ data, pesan, sibuk, kerja, galat }: Props) {
+export function TempelPesan({ data, pesan, sibuk, kerja, peringatan }: Props) {
   const [teks, setTeks] = useState('')
   const [tanggal, setTanggal] = useState(data.hari_ini)
-  const [pratinjau, setPratinjau] = useState<{ id: string; url: string } | null>(null)
+  const [gambar, setGambar] = useState<File | null>(null)
+  const isianTanggal = useRef<HTMLInputElement>(null)
+  const isianGambar = useRef<HTMLInputElement>(null)
+  const pratinjau = useRef<Record<string, string>>({})
 
-  useEffect(() => () => {
-    if (pratinjau) URL.revokeObjectURL(pratinjau.url)
-  }, [pratinjau])
+  useEffect(() => () => Object.values(pratinjau.current).forEach(URL.revokeObjectURL), [])
 
   async function simpan(e: FormEvent) {
     e.preventDefault()
-    if (await kerja('pesan', () => api('POST', '/pesan', { teks, tanggal }))) setTeks('')
+    const berhasil = await kerja('pesan', async () => {
+      await api('POST', '/pesan', { teks, tanggal })
+      return { kabar: 'Pesan disimpan.' }
+    })
+    if (!berhasil) return
+    setTeks('')
+    // Tanggal lama yang tertinggal akan menempel pada pesan berikutnya dan tidak bisa diubah lagi.
+    setTanggal(data.hari_ini)
   }
 
-  const bacaGambar = (berkas: File) =>
-    kerja('pesan', async () => {
-      if (!tanggal) throw new GalatApi('masukan_salah', 'Isi tanggal pesan dulu.')
-      const kecil = await perkecil(berkas)
+  async function bacaGambar() {
+    if (!gambar || !isianTanggal.current!.reportValidity()) return
+    const berhasil = await kerja('pesan', async () => {
+      const kecil = await perkecil(gambar)
       const badan = new FormData()
       badan.append('berkas', kecil, 'gambar.jpg')
       badan.append('tanggal', tanggal)
       const { id } = await api<{ id: string }>('POST', '/pesan/gambar', badan)
-      setPratinjau({ id, url: URL.createObjectURL(kecil) })
+      pratinjau.current[id] = URL.createObjectURL(kecil)
+      return { kabar: 'Gambar sudah dibaca. Periksa teksnya.', fokus: `pesan-${id}` }
     })
+    if (!berhasil) return
+    setGambar(null)
+    isianGambar.current!.value = ''
+    setTanggal(data.hari_ini)
+  }
 
   return (
     <section aria-label="Pesan">
@@ -86,6 +102,7 @@ export function TempelPesan({ data, pesan, sibuk, kerja, galat }: Props) {
         <label>
           Tanggal pesan
           <input
+            ref={isianTanggal}
             type="date"
             form="tempel"
             required
@@ -110,41 +127,48 @@ export function TempelPesan({ data, pesan, sibuk, kerja, galat }: Props) {
           <button className="utama" aria-disabled={sibuk}>
             Simpan pesan
           </button>
+          {data.mode_ai && (
+            <>
+              <label>
+                Gambar pesan
+                <input
+                  ref={isianGambar}
+                  type="file"
+                  accept="image/*"
+                  aria-describedby="privasi"
+                  aria-disabled={sibuk}
+                  onClick={(e) => sibuk && e.preventDefault()}
+                  onChange={(e) => setGambar(e.target.files![0] ?? null)}
+                />
+              </label>
+              {gambar && (
+                <button type="button" aria-disabled={sibuk} onClick={bacaGambar}>
+                  Baca gambar
+                </button>
+              )}
+            </>
+          )}
         </form>
-        {data.mode_ai ? (
-          <label>
-            Gambar pesan
-            <input
-              type="file"
-              accept="image/*"
-              aria-describedby="privasi"
-              onChange={(e) => {
-                const berkas = e.target.files![0]
-                e.target.value = ''
-                if (berkas) bacaGambar(berkas)
-              }}
-            />
-          </label>
-        ) : (
+        {!data.mode_ai && (
           <p className="bantu">Dalam mode tanpa AI, gambar tidak bisa dibaca. Salin teks pesannya, lalu tempel di atas.</p>
         )}
       </div>
-      {galat}
+      {peringatan('pesan')}
       {pesan?.length === 0 && <p className="bantu">Belum ada pesan.</p>}
       {!!pesan?.length && (
         <ul role="list">
           {pesan.map((p) => (
-            <li key={p.id} className="pesan">
+            <li key={p.id} id={`pesan-${p.id}`} tabIndex={-1} className="pesan">
               <p className="rinci">
                 <span>{tulisTanggal(p.tanggal)}</span>
                 {p.asal === 'gambar' && <span>Dari gambar</span>}
               </p>
-              {pratinjau?.id === p.id && <img src={pratinjau.url} alt="Gambar pesan yang dibaca" />}
+              {pratinjau.current[p.id] && <img src={pratinjau.current[p.id]} alt="Gambar pesan yang dibaca" />}
               {p.dibenarkan ? (
                 <>
                   <p className="kutipan">{p.teks}</p>
                   {p.keputusan.map((k) => (
-                    <Arti key={k.id} k={k} sibuk={sibuk} kerja={kerja} />
+                    <Arti key={k.id} p={p} k={k} sibuk={sibuk} kerja={kerja} />
                   ))}
                   {!p.keputusan.length && (
                     <p className="rinci">
@@ -155,6 +179,7 @@ export function TempelPesan({ data, pesan, sibuk, kerja, galat }: Props) {
               ) : (
                 <Benarkan p={p} sibuk={sibuk} kerja={kerja} />
               )}
+              {peringatan(p.id)}
             </li>
           ))}
         </ul>
@@ -168,7 +193,10 @@ function Benarkan({ p, sibuk, kerja }: Aksi & { p: Pesan }) {
     <form
       onSubmit={(e) => {
         const teks = isian(e)('teks')
-        kerja('pesan', () => api('POST', `/pesan/${p.id}/benarkan`, { teks }))
+        kerja(p.id, async () => {
+          await api('POST', `/pesan/${p.id}/benarkan`, { teks })
+          return { kabar: 'Teks dipakai.', fokus: `pesan-${p.id}` }
+        })
       }}
     >
       <p className="peringatan">Belum dipakai sampai kamu benarkan.</p>
@@ -183,20 +211,31 @@ function Benarkan({ p, sibuk, kerja }: Aksi & { p: Pesan }) {
   )
 }
 
-function Arti({ k, sibuk, kerja }: Aksi & { k: Keputusan }) {
+function Arti({ p, k, sibuk, kerja }: Aksi & { p: Pesan; k: Keputusan }) {
   const nomor = k.nomor_pesanan === '?' ? '' : k.nomor_pesanan
+  const [jenis, setJenis] = useState(k.jenis)
+  // Sama dengan server: putusan dan permintaan bukti harus menempel ke satu pesanan.
+  const perluNomor = !nomor && jenis !== 'bukan_keputusan' && jenis !== 'tidak_jelas'
 
   function simpan(e: FormEvent<HTMLFormElement>) {
     const ambil = isian(e)
     const nominal = Number(ambil('nominal').replaceAll('.', ''))
     const baru = ambil('nomor')
-    kerja('pesan', () =>
-      api('POST', `/keputusan/${k.id}/koreksi`, {
-        jenis: ambil('jenis'),
-        nominal: nominal || null,
-        nomor_pesanan: baru && baru !== nomor ? baru : null,
-      }),
-    )
+    kerja(p.id, async () => {
+      const nomorBaru = baru && baru !== nomor ? baru : null
+      try {
+        await api('POST', `/keputusan/${k.id}/koreksi`, {
+          jenis: ambil('jenis'),
+          nominal: nominal || null,
+          nomor_pesanan: nomorBaru,
+        })
+      } catch (g) {
+        // `masukan_salah` juga berarti angka di luar batas; baru pasti soal nomor bila angkanya wajar.
+        if ((g as GalatApi).kode !== 'masukan_salah' || !nomorBaru || nominal > 1e12) throw g
+        throw new GalatApi('masukan_salah', 'Nomor pesanan tidak ada di laporanmu.')
+      }
+      return { kabar: 'Arti disimpan.', fokus: `pesan-${p.id}` }
+    })
   }
 
   return (
@@ -212,7 +251,7 @@ function Arti({ k, sibuk, kerja }: Aksi & { k: Keputusan }) {
         <form onSubmit={simpan}>
           <label>
             Arti pesan
-            <select name="jenis" defaultValue={k.jenis}>
+            <select name="jenis" value={jenis} onChange={(e) => setJenis(e.target.value)}>
               {Object.entries(ARTI).map(([nilai, label]) => (
                 <option key={nilai} value={nilai}>
                   {label}
@@ -222,10 +261,10 @@ function Arti({ k, sibuk, kerja }: Aksi & { k: Keputusan }) {
           </label>
           <label>
             Nomor pesanan
-            <input name="nomor" defaultValue={nomor} />
+            <input name="nomor" required={perluNomor} defaultValue={nomor} />
           </label>
           <label>
-            Rupiah disetujui (boleh kosong)
+            Rupiah disetujui (kosong = tidak diubah)
             <input name="nominal" inputMode="numeric" pattern="[0-9.]*" />
           </label>
           <button aria-disabled={sibuk}>Simpan arti</button>

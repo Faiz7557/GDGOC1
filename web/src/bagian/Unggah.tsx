@@ -30,6 +30,7 @@ export function Unggah({ laporan, sibuk, kerja, galat }: Props) {
         }
       }
       if (salah.length) throw new GalatApi('unggah', salah.join('\n'))
+      return { kabar: 'Laporan sudah masuk.' }
     })
 
   const hapus = (l: Laporan) => {
@@ -38,12 +39,15 @@ export function Unggah({ laporan, sibuk, kerja, galat }: Props) {
       setKabar('')
       const balasan = await api<{ peringatan: { pesan: string }[] }>('DELETE', `/laporan/${l.id}`)
       setKabar(balasan.peringatan.map((p) => p.pesan).join(' '))
+      return { kabar: 'Laporan dihapus.', fokus: 'judul-laporan' }
     })
   }
 
   return (
     <section aria-label="Laporan">
-      <h2>Laporan</h2>
+      <h2 id="judul-laporan" tabIndex={-1}>
+        Laporan
+      </h2>
       <div className="kotak">
         <label>
           Berkas laporan (.xlsx)
@@ -52,6 +56,8 @@ export function Unggah({ laporan, sibuk, kerja, galat }: Props) {
             accept=".xlsx"
             multiple
             aria-describedby="batas-laporan"
+            aria-disabled={sibuk}
+            onClick={(e) => sibuk && e.preventDefault()}
             onChange={(e) => {
               const berkas = [...e.target.files!]
               e.target.value = ''

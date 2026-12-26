@@ -138,6 +138,7 @@ main.data h1 { font-size: 1.75rem; font-weight: 750; }
 .data li > * { min-width: 0; overflow-wrap: anywhere; }
 .data li.pesan, .data li > .peringatan { grid-column: 1 / -1; }
 .data li.pesan { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.data input[aria-disabled='true'] { opacity: 0.65; cursor: progress; }
 .data img { max-width: 100%; max-height: 320px; }
 .data .galat { max-width: none; margin: 0 0 8px; white-space: pre-line; }
 .bantu { color: var(--redup); font-size: 0.875rem; }
