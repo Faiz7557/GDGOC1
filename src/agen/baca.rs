@@ -347,6 +347,20 @@ fn hari_kerja(lingkup: &[&str]) -> Option<u32> {
         .max()
 }
 
+/// R39: putusan dengan kata yang tidak baku; jangan sampai dianggap `bukan_keputusan`.
+fn mungkin_putusan(kalimat: &str) -> bool {
+    let k = kata(kalimat);
+    let kembali = ada(&k, &["dikembalikan"]) && ada(&k, &["dana", "uang"]);
+    let tidak_dapat = k.windows(2).position(|w| w == ["tidak", "dapat"]);
+    !vonis(kalimat).is_empty()
+        || kembali
+        || tidak_dapat.is_some_and(|i| {
+            k[i..]
+                .iter()
+                .any(|k| k.contains("terima") || k.contains("setuju"))
+        })
+}
+
 fn entri(
     teks: &str,
     lingkup: &[&str],
@@ -369,7 +383,7 @@ fn entri(
         // Bisa sudah diputus walau berbunyi "ditinjau"; jangan sampai tidak ditanyakan.
         None if lingkup.iter().flat_map(|k| kata(k)).any(|k| {
             ["memutuskan", "mendukung", "pembeli", "setelah", "berpihak"].contains(&k.as_str())
-        }) =>
+        }) || lingkup.iter().any(|k| mungkin_putusan(k)) =>
         {
             (TidakJelas, teks.trim())
         }
@@ -377,7 +391,9 @@ fn entri(
             .iter()
             .find(|k| {
                 let k = k.to_lowercase();
-                k.contains("teruskan") || k.contains("ditinjau")
+                ["teruskan", "ditinjau", "sedang kami tinjau"]
+                    .iter()
+                    .any(|t| k.contains(t))
             })
             .map_or((TidakJelas, teks.trim()), |&k| (BukanKeputusan, k)),
     };
@@ -739,9 +755,13 @@ async fn baca_satu(
 ) -> Result<Vec<Keputusan>, Galat> {
     // R38: AI hanya untuk yang tidak pasti bagi pola kata, karena kuotanya dipakai bersama.
     let aturan = baca_aturan(&teks, tanggal, &dikenal);
-    let ragu = aturan
-        .iter()
-        .any(|e| e.jenis == JenisKeputusan::TidakJelas || e.nomor_pesanan.is_none());
+    // R39: `bukan_keputusan` dari pola kata juga dipastikan AI.
+    let ragu = aturan.iter().any(|e| {
+        matches!(
+            e.jenis,
+            JenisKeputusan::TidakJelas | JenisKeputusan::BukanKeputusan
+        ) || e.nomor_pesanan.is_none()
+    });
     let ai = if ragu {
         // Kuota baru saja penuh: jangan ditanyakan lagi di putaran ini.
         if let Some(jeda) = tertahan.filter(|_| otak.aktif()) {

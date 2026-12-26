@@ -161,20 +161,59 @@ pub async fn tambah_langkah(
     json(teks)
 }
 
-/// Menambah hitungan tunggu kuota AI berturut-turut, atau mengulanginya dari nol.
+/// `jeda` terisi: hitungan tunggu kuota AI berturut-turut bertambah. `None`: mulai dari nol.
 pub async fn tunggu(
     tx: &mut PgConnection,
     ruang_id: Uuid,
     id: Uuid,
-    tambah: bool,
+    jeda: Option<u64>,
 ) -> Result<i16, Galat> {
     Ok(sqlx::query_scalar(
-        "UPDATE jalan SET tunggu = CASE WHEN $3 THEN tunggu + 1 ELSE 0 END
+        "UPDATE jalan SET tunggu = CASE WHEN $3::int IS NULL THEN 0 ELSE tunggu + 1 END,
+           tunggu_sampai = clock_timestamp() + make_interval(secs => $3::int)
          WHERE ruang_id = $1 AND id = $2 RETURNING tunggu",
     )
     .bind(ruang_id)
     .bind(id)
-    .bind(tambah)
+    .bind(jeda.map(|d| i32::try_from(d).unwrap_or(i32::MAX)))
+    .fetch_one(tx)
+    .await?)
+}
+
+/// Sisa jeda kuota dalam detik, bila jalan ini masih harus menunggu.
+pub async fn sisa_tunggu(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    id: Uuid,
+) -> Result<Option<u64>, Galat> {
+    let detik: Option<i32> = sqlx::query_scalar(
+        "SELECT ceil(extract(epoch FROM tunggu_sampai - clock_timestamp()))::int FROM jalan
+         WHERE ruang_id = $1 AND id = $2 AND status = 'jalan'
+           AND tunggu_sampai > clock_timestamp()",
+    )
+    .bind(ruang_id)
+    .bind(id)
+    .fetch_optional(tx)
+    .await?;
+    Ok(detik.map(|d| u64::from(d.unsigned_abs().max(1))))
+}
+
+/// (pesan terbaca, keputusannya, yang belum jelas) sejak jalan ini dimulai.
+pub async fn terbaca(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    jalan_id: Uuid,
+) -> Result<(i64, i64, i64), Galat> {
+    Ok(sqlx::query_as(
+        "SELECT count(DISTINCT d.id), count(k.id),
+           count(k.id) FILTER (WHERE k.jenis = 'tidak_jelas')
+         FROM dokumen d
+         JOIN jalan j ON j.ruang_id = $1 AND j.id = $2 AND d.dibaca_pada >= j.dibuat
+         LEFT JOIN keputusan k ON k.ruang_id = $1 AND k.dokumen_id = d.id AND k.aktif
+         WHERE d.ruang_id = $1",
+    )
+    .bind(ruang_id)
+    .bind(jalan_id)
     .fetch_one(tx)
     .await?)
 }

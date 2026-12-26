@@ -521,8 +521,8 @@ async fn jawaban_terpotong_tetap_ditagih(db: PgPool) {
     let r = ruang(&db).await;
     let hasil = panggil_berbayar(&db, r, &otak(&url, 30_000), masukan(Tujuan::Baca)).await;
     assert!(matches!(hasil, Err(GalatOtak::Jawaban(_))), "{hasil:?}");
-    assert_eq!(buku(&db, r).await, (692_000, 0, 692_000));
-    assert_eq!(d.lock().unwrap().len(), 1);
+    assert_eq!(buku(&db, r).await, (2 * 692_000, 0, 2 * 692_000));
+    assert_eq!(d.lock().unwrap().len(), 2);
 }
 
 #[sqlx::test]
@@ -708,11 +708,10 @@ async fn kunci_api_tidak_masuk_log_atau_galat() {
     let (url_potong, _) = palsu(vec![terpotong]).await;
     assert!(otak(&url_potong, 30_000).panggil(m.clone()).await.is_err());
     let (url_penuh, _) = palsu(vec![penuh(PER_MENIT, "9s")]).await;
-    assert!(otak(&url_penuh, 30_000).panggil(m.clone()).await.is_err());
-    // Kunci yang tidak bisa jadi header: galat reqwest tidak boleh mengutipnya.
-    let rusak =
-        Otak::Gemini(Gemini::baru(&url, "BOCOR\n", MODEL, Duration::from_secs(30)).unwrap());
-    assert!(!format!("{:?}", rusak.panggil(m).await.unwrap_err()).contains("BOCOR"));
+    assert!(otak(&url_penuh, 30_000).panggil(m).await.is_err());
+    // Kunci yang tidak bisa jadi header: galatnya tidak boleh mengutipnya.
+    let rusak = Gemini::baru(&url, "BOCOR\n", MODEL, Duration::from_secs(30)).unwrap_err();
+    assert!(!format!("{rusak:?}").contains("BOCOR"));
 }
 
 /// `cargo test --test gemini -- --ignored panggilan_sungguhan --nocapture` (kunci dari `.env`).
@@ -785,7 +784,7 @@ async fn lunasi_diulang_sekali(db: PgPool) {
         "CREATE SEQUENCE sekali",
         "CREATE FUNCTION gagal() RETURNS trigger LANGUAGE plpgsql AS
          $$ BEGIN IF nextval('sekali') = 1 THEN RAISE 'gagal'; END IF; RETURN NEW; END $$",
-        "CREATE TRIGGER gagal BEFORE INSERT ON pemakaian_ai FOR EACH ROW EXECUTE FUNCTION gagal()",
+        "CREATE TRIGGER gagal BEFORE UPDATE ON pemakaian_ai FOR EACH ROW EXECUTE FUNCTION gagal()",
     ] {
         jalankan(&db, sql).await;
     }
@@ -855,11 +854,23 @@ async fn kuota_menit_menunggu_tanpa_langkah_lalu_menyerah(db: PgPool) {
         let p = satu_putaran(&k, &ruang, jalan).await;
         assert!(matches!(p[..], [Peristiwa::Tunggu(8)]), "{p:?}");
         assert_eq!(keadaan_jalan(&db, &ruang, jalan).await, (json!("ai"), 0, 8));
+        lewati_tunggu(&db).await;
     }
     let p = satu_putaran(&k, &ruang, jalan).await;
     assert!(matches!(p.last(), Some(Peristiwa::Selesai)), "{p:?}");
     let (mode, _, unread) = keadaan_jalan(&db, &ruang, jalan).await;
     assert_eq!((mode, unread), (json!("aturan"), 0));
+}
+
+async fn lewati_tunggu(db: &PgPool) {
+    jalankan(db, "UPDATE jalan SET tunggu_sampai = NULL").await;
+}
+
+async fn hitungan_tunggu(db: &PgPool) -> i16 {
+    sqlx::query_scalar("SELECT tunggu FROM jalan")
+        .fetch_one(db)
+        .await
+        .unwrap()
 }
 
 #[sqlx::test]
@@ -885,6 +896,7 @@ async fn pesan_yang_kena_429_dibaca_lagi(db: PgPool) {
         fungsi("selesai", json!({ "ringkasan": "Sudah diperiksa." })),
     ];
     let (k, ruang, jalan) = siapkan(&db, balasan).await;
+    jalankan(&db, "DELETE FROM dokumen WHERE teks LIKE '%SIM-1010%'").await;
     let p = satu_putaran(&k, &ruang, jalan).await;
     assert!(
         matches!(p[..], [Peristiwa::Langkah(_), Peristiwa::Tunggu(4)]),
@@ -892,9 +904,13 @@ async fn pesan_yang_kena_429_dibaca_lagi(db: PgPool) {
     );
     // Tujuh yang jelas sudah dicatat pola kata; yang satu menunggu AI.
     assert_eq!(keadaan_jalan(&db, &ruang, jalan).await, (json!("ai"), 1, 1));
+    lewati_tunggu(&db).await;
     let p = satu_putaran(&k, &ruang, jalan).await;
     assert!(matches!(p.last(), Some(Peristiwa::Selesai)), "{p:?}");
     assert_eq!(keadaan_jalan(&db, &ruang, jalan).await, (json!("ai"), 4, 0));
+    let mut c = db.acquire().await.unwrap();
+    let j = db::jalan::lihat(&mut c, ruang.id, jalan).await.unwrap();
+    assert_eq!(j["langkah"][1]["judul"], "Membaca 7 pesan", "{j}");
     let oleh: String = sqlx::query_scalar(
         "SELECT dibaca_oleh FROM keputusan WHERE ruang_id = $1 AND nomor_pesanan = 'SIM-1008'",
     )
@@ -912,10 +928,14 @@ async fn pembaca_hibrida_satu_panggilan_untuk_toko_contoh(db: PgPool) {
     baca_semua(&db, &ruang, &Otak::Rekaman(rekaman.clone()), None)
         .await
         .unwrap();
+    // SIM-1008 tidak jelas, dan `bukan_keputusan` SIM-1010 juga dipastikan AI (R39).
     let kirim = rekaman.diterima();
-    assert_eq!(kirim.len(), 1);
-    let teks = kirim[0][0]["parts"][0]["text"].as_str().unwrap();
-    assert!(teks.contains("SIM-1008"), "{teks}");
+    assert_eq!(kirim.len(), 2);
+    let teks: String = kirim.iter().map(|k| k[0].to_string()).collect();
+    assert!(
+        teks.contains("SIM-1008") && teks.contains("SIM-1010"),
+        "{teks}"
+    );
     let banyak: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM keputusan WHERE ruang_id = $1 AND dibaca_oleh = 'aturan'",
     )
@@ -924,4 +944,137 @@ async fn pembaca_hibrida_satu_panggilan_untuk_toko_contoh(db: PgPool) {
     .await
     .unwrap();
     assert_eq!(banyak, 8);
+}
+
+#[tokio::test]
+async fn balasan_cacat_diulang_sekali() {
+    let cacat = |alasan: &str| {
+        let mut b = ok();
+        b.badan["candidates"][0]["finishReason"] = json!(alasan);
+        b
+    };
+    for rusak in [
+        cacat("MAX_TOKENS"),
+        cacat("MALFORMED_FUNCTION_CALL"),
+        bagian(json!([])),
+    ] {
+        let (url, d) = palsu(vec![rusak.clone(), ok()]).await;
+        let hasil = otak(&url, 30_000).panggil(masukan(Tujuan::Baca)).await;
+        assert!(hasil.is_ok(), "{hasil:?}");
+        assert_eq!(d.lock().unwrap().len(), 2);
+
+        let (url, d) = palsu(vec![rusak]).await;
+        let hasil = otak(&url, 30_000).panggil(masukan(Tujuan::Baca)).await;
+        assert!(matches!(hasil, Err(GalatOtak::Jawaban(_))), "{hasil:?}");
+        assert_eq!(d.lock().unwrap().len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn pengalihan_tidak_diikuti() {
+    let (tujuan, diterima) = palsu(vec![ok()]).await;
+    let lokasi = format!("{tujuan}/models/{MODEL}:generateContent");
+    let app = Router::new().route(
+        "/models/gemini-3.5-flash-lite:generateContent",
+        post(move || async move { (StatusCode::TEMPORARY_REDIRECT, [("location", lokasi)]) }),
+    );
+    let pendengar = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", pendengar.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(pendengar, app).await.unwrap() });
+    let hasil = otak(&url, 30_000).panggil(masukan(Tujuan::Baca)).await;
+    assert!(matches!(hasil, Err(GalatOtak::Http(307))), "{hasil:?}");
+    assert!(diterima.lock().unwrap().is_empty());
+}
+
+#[sqlx::test]
+async fn ruang_dibatasi_60_panggilan_per_24_jam(db: PgPool) {
+    let (url, d) = palsu(vec![penuh(PER_MENIT, "7s"), ok()]).await;
+    let o = otak(&url, 30_000);
+    let r = ruang(&db).await;
+    let panggil = async |r| panggil_berbayar(&db, r, &o, masukan(Tujuan::Baca)).await;
+    // Yang kena 429 juga memakai kuota: tercatat, tanpa biaya.
+    assert!(matches!(panggil(r).await, Err(GalatOtak::Penuh(_))));
+    let baris = "SELECT count(*), sum(biaya)::bigint FROM pemakaian_ai";
+    let a: (i64, i64) = sqlx::query_as(baris).fetch_one(&db).await.unwrap();
+    assert_eq!(a, (1, 0));
+
+    sqlx::query(
+        "INSERT INTO pemakaian_ai
+           (ruang_id, tujuan, model, token_masuk, token_cache, token_keluar, biaya, milidetik)
+         SELECT $1, 'baca', 'uji', 0, 0, 0, 0, 0 FROM generate_series(1, 58)",
+    )
+    .bind(r)
+    .execute(&db)
+    .await
+    .unwrap();
+    assert!(panggil(r).await.is_ok(), "panggilan ke-60");
+    assert!(matches!(panggil(r).await, Err(GalatOtak::AnggaranHabis)));
+    assert_eq!(d.lock().unwrap().len(), 2);
+    assert_eq!(buku(&db, r).await, (692_000, 0, 692_000));
+
+    // Ruang lain tidak ikut tertahan, dan yang lebih lama dari 24 jam tidak dihitung.
+    assert!(panggil(ruang(&db).await).await.is_ok());
+    jalankan(
+        &db,
+        "UPDATE pemakaian_ai SET dibuat = now() - interval '25 hours'",
+    )
+    .await;
+    assert!(panggil(r).await.is_ok());
+}
+
+#[sqlx::test]
+async fn tunggu_ditegakkan_server(db: PgPool) {
+    let (url, d) = palsu(vec![penuh(PER_MENIT, "7s"), rencana(), galat(400)]).await;
+    let mut k = keadaan(db.clone());
+    k.otak = Arc::new(otak(&url, 30_000));
+    let ruang = contoh(&db).await;
+    let jalan = putaran::mulai(&db, &ruang, JenisJalan::Periksa, "Periksa laporan ini.")
+        .await
+        .unwrap();
+    let p = satu_putaran(&k, &ruang, jalan).await;
+    assert!(matches!(p[..], [Peristiwa::Tunggu(8)]), "{p:?}");
+    // Datang sebelum waktunya: tidak memanggil, tidak menambah hitungan.
+    let p = satu_putaran(&k, &ruang, jalan).await;
+    assert!(matches!(p[..], [Peristiwa::Tunggu(1..=8)]), "{p:?}");
+    assert_eq!(d.lock().unwrap().len(), 1);
+    assert_eq!(hitungan_tunggu(&db).await, 1);
+
+    // Langkah yang berhasil mengembalikan hitungan ke nol.
+    lewati_tunggu(&db).await;
+    let aliran = putaran::lanjut(&k, &ruang, jalan).await.unwrap();
+    let mut aliran = std::pin::pin!(aliran);
+    assert!(matches!(aliran.next().await, Some(Peristiwa::Langkah(_))));
+    assert_eq!(hitungan_tunggu(&db).await, 0);
+}
+
+#[sqlx::test]
+async fn gambar_kena_429_dijawab_terlalu_sering(db: PgPool) {
+    let (url, _) = palsu(vec![penuh(PER_MENIT, "7s")]).await;
+    let mut k = keadaan(db.clone());
+    k.otak = Arc::new(otak(&url, 30_000));
+    let asal = [("host", "penagih.test"), ("origin", "https://penagih.test")];
+    let (_, header, _) = minta_lengkap(aplikasi(k.clone()), "GET", "/api/ruang", &asal, "").await;
+    let cookie = header["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    let header = [
+        asal[0],
+        asal[1],
+        ("cookie", cookie.as_str()),
+        ("content-type", "multipart/form-data; boundary=BATAS"),
+    ];
+    let badan = "--BATAS\r\nContent-Disposition: form-data; name=\"tanggal\"\r\n\r\n\
+                 2026-12-24\r\n--BATAS\r\nContent-Disposition: form-data; name=\"berkas\"; \
+                 filename=\"a.webp\"\r\n\r\nRIFF0000WEBP\r\n--BATAS--\r\n";
+    let app = aplikasi(k.clone());
+    let (kode, _, hasil) = minta_lengkap(app, "POST", "/api/pesan/gambar", &header, badan).await;
+    assert_eq!(
+        (kode, &hasil["kode"]),
+        (429, &json!("terlalu_sering")),
+        "{hasil}"
+    );
 }

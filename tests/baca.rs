@@ -892,3 +892,20 @@ fn tanggal_utuh_telepon_tersamar() {
     }
     assert_eq!(samar("WhatsApp081234567890"), "WhatsApp[telepon]");
 }
+
+#[test]
+fn putusan_tidak_baku_tidak_hilang() {
+    let tanpa = std::collections::HashSet::new();
+    let arti = |teks: &str| baca_aturan(teks, tgl("2026-12-22"), &tanpa)[0].jenis;
+    for teks in [
+        "Banding Anda untuk SIM-1001 telah ditinjau dan dikabulkan.",
+        "Banding SIM-1001 sudah selesai ditinjau. Kami menyetujui banding Anda.",
+        "Klaim SIM-1001 telah ditinjau. Kami mengabulkan klaim Anda sebesar Rp50.000.",
+        "Banding SIM-1001 telah ditinjau dan dimenangkan oleh toko Anda.",
+        "Banding SIM-1001 telah ditinjau. Dana Rp50.000 dikembalikan ke saldo Anda.",
+        "Banding SIM-1001 telah ditinjau dan tidak dapat kami terima.",
+    ] {
+        assert_eq!(arti(teks), TidakJelas, "{teks}");
+    }
+    assert_eq!(arti("Banding SIM-1001 sedang kami tinjau."), BukanKeputusan);
+}

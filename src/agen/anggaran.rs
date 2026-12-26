@@ -10,6 +10,8 @@ use uuid::Uuid;
 
 /// US$0,30 per ruang, dalam nanodolar.
 const BATAS_RUANG: i64 = 300_000_000;
+/// R40: kuota paket gratis dipakai bersama, jadi percobaan (juga yang kena 429) dibatasi.
+const BATAS_PANGGILAN_HARIAN: i64 = 60;
 // R32: Gemini 3 memakai paling banyak 1.120 token per gambar pada resolusi bawaan
 // (ai.google.dev/gemini-api/docs/media-resolution).
 const TOKEN_GAMBAR: i64 = 1_120;
@@ -51,9 +53,10 @@ pub(super) async fn jalankan(
         + i64::from(m.tujuan.maks_keluaran()) * 2_500;
     let mut percobaan = 1;
     loop {
-        if let Some((db, ruang)) = buku {
-            pesan(db, ruang, besar).await?;
-        }
+        let nomor = match buku {
+            Some((db, ruang)) => Some(pesan(db, ruang, besar, m.tujuan.nama(), model).await?),
+            None => None,
+        };
         let mulai = Instant::now();
         let coba = match otak {
             Otak::Mati => return Err(GalatOtak::Mati),
@@ -71,14 +74,14 @@ pub(super) async fn jalankan(
                 }
             }
         };
-        if let Some((db, ruang)) = buku {
+        if let (Some((db, ruang)), Some(nomor)) = (buku, nomor) {
             let (pakai, biaya) = match coba.tagih {
-                Tagih::Tidak => (None, 0),
-                Tagih::Pesanan => (Some(Pakai::default()), besar),
-                Tagih::Pakai(p) => (Some(p), p.biaya()),
+                Tagih::Tidak => (Pakai::default(), 0),
+                Tagih::Pesanan => (Pakai::default(), besar),
+                Tagih::Pakai(p) => (p, p.biaya()),
             };
             let lama = i32::try_from(mulai.elapsed().as_millis()).unwrap_or(i32::MAX);
-            let catatan = pakai.map(|p| (m.tujuan.nama(), model, p, lama));
+            let catatan = (nomor, pakai, lama);
             // Panggilan sudah terjadi, jadi hasilnya tetap dipakai; pesanan yang tertinggal
             // dilepas jadwal harian.
             if let Err(e) = lunasi(db, ruang, besar, biaya, catatan).await {
@@ -99,9 +102,16 @@ pub(super) async fn jalankan(
     }
 }
 
+// Percobaannya dicatat saat dipesan, supaya panggilan bersamaan tidak melewati batas harian.
 // Pesanan ruang langsung masuk `ai_nusd`; baris ruang dikunci lebih dulu daripada anggaran
 // supaya antrean di satu ruang tidak menahan anggaran bersama.
-async fn pesan(db: &PgPool, ruang: Uuid, besar: i64) -> Result<(), GalatOtak> {
+async fn pesan(
+    db: &PgPool,
+    ruang: Uuid,
+    besar: i64,
+    tujuan: &str,
+    model: &str,
+) -> Result<i64, GalatOtak> {
     let coba = async {
         let mut tx = db.begin().await?;
         let muat_ruang = sqlx::query(
@@ -114,7 +124,16 @@ async fn pesan(db: &PgPool, ruang: Uuid, besar: i64) -> Result<(), GalatOtak> {
         .await?
         .rows_affected()
             == 1;
+        // Sesudah UPDATE di atas, jadi baris ruang sudah terkunci saat dihitung.
         let muat = muat_ruang
+            && sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM pemakaian_ai
+                 WHERE ruang_id = $1 AND dibuat > now() - interval '24 hours'",
+            )
+            .bind(ruang)
+            .fetch_one(&mut *tx)
+            .await?
+                < BATAS_PANGGILAN_HARIAN
             && sqlx::query(
                 "UPDATE anggaran_ai SET dipesan = dipesan + $1, dipesan_terakhir = now()
                  WHERE terpakai + dipesan + $1 <= batas",
@@ -124,14 +143,25 @@ async fn pesan(db: &PgPool, ruang: Uuid, besar: i64) -> Result<(), GalatOtak> {
             .await?
             .rows_affected()
                 == 1;
-        if muat {
-            tx.commit().await?;
+        if !muat {
+            return Ok(None);
         }
-        Ok::<_, sqlx::Error>(muat)
+        let nomor: i64 = sqlx::query_scalar(
+            "INSERT INTO pemakaian_ai
+               (ruang_id, tujuan, model, token_masuk, token_cache, token_keluar, biaya, milidetik)
+             VALUES ($1, $2, $3, 0, 0, 0, 0, 0) RETURNING id",
+        )
+        .bind(ruang)
+        .bind(tujuan)
+        .bind(model)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(Some(nomor))
     };
     match coba.await {
-        Ok(true) => Ok(()),
-        Ok(false) => Err(GalatOtak::AnggaranHabis),
+        Ok(Some(nomor)) => Ok(nomor),
+        Ok(None) => Err(GalatOtak::AnggaranHabis),
         Err(e) => {
             eprintln!("anggaran: {e}");
             Err(GalatOtak::Database)
@@ -144,7 +174,7 @@ async fn lunasi(
     ruang: Uuid,
     besar: i64,
     biaya: i64,
-    catatan: Option<(&str, &str, Pakai, i32)>,
+    (nomor, p, lama): (i64, Pakai, i32),
 ) -> sqlx::Result<()> {
     let mut tx = db.begin().await?;
     sqlx::query("UPDATE ruang SET ai_nusd = GREATEST(ai_nusd - $1 + $2, 0) WHERE id = $3")
@@ -160,25 +190,20 @@ async fn lunasi(
     .bind(biaya)
     .execute(&mut *tx)
     .await?;
-    if let Some((tujuan, model, p, lama)) = catatan {
-        let token = |n: u32| i32::try_from(n).unwrap_or(i32::MAX);
-        // Subkueri: ruang bisa sudah dihapus saat panggilan berjalan.
-        sqlx::query(
-            "INSERT INTO pemakaian_ai
-               (ruang_id, tujuan, model, token_masuk, token_cache, token_keluar, biaya, milidetik)
-             VALUES ((SELECT id FROM ruang WHERE id = $1), $2, $3, $4, $5, $6, $7, $8)",
-        )
-        .bind(ruang)
-        .bind(tujuan)
-        .bind(model)
-        .bind(token(p.masuk))
-        .bind(token(p.cache))
-        .bind(token(p.keluar))
-        .bind(biaya)
-        .bind(lama)
-        .execute(&mut *tx)
-        .await?;
-    }
+    let token = |n: u32| i32::try_from(n).unwrap_or(i32::MAX);
+    sqlx::query(
+        "UPDATE pemakaian_ai SET token_masuk = $2, token_cache = $3, token_keluar = $4,
+           biaya = $5, milidetik = $6
+         WHERE id = $1",
+    )
+    .bind(nomor)
+    .bind(token(p.masuk))
+    .bind(token(p.cache))
+    .bind(token(p.keluar))
+    .bind(biaya)
+    .bind(lama)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await
 }
 

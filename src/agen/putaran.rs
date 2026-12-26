@@ -106,9 +106,14 @@ pub async fn lanjut_dalam(
     maks: Duration,
 ) -> Result<impl Stream<Item = Peristiwa> + Send + use<>, Galat> {
     let mut c = k.db.acquire().await?;
-    let milik = db::jalan::ambil(&mut c, ruang.id, jalan_id).await?;
     // Kapasitas satu: agen tidak berlari jauh di depan pembacanya.
     let (kirim, mut terima) = mpsc::channel(1);
+    // Jeda kuota ditegakkan di sini, bukan dipercayakan ke peramban.
+    let tunggu = db::jalan::sisa_tunggu(&mut c, ruang.id, jalan_id).await?;
+    let milik = match tunggu {
+        Some(_) => None,
+        None => db::jalan::ambil(&mut c, ruang.id, jalan_id).await?,
+    };
     match milik {
         Some(milik) => {
             let pelaku = Pelaksana {
@@ -123,6 +128,9 @@ pub async fn lanjut_dalam(
             };
             drop(c);
             tokio::spawn(pelaku.putar(kirim));
+        }
+        None if let Some(detik) = tunggu => {
+            let _ = kirim.try_send(Peristiwa::Tunggu(detik));
         }
         None => {
             if db::jalan::satu(&mut c, ruang.id, jalan_id).await?.status == "jalan" {
@@ -224,7 +232,7 @@ impl Pelaksana {
             &b.item,
         )
         .await?;
-        db::jalan::tunggu(&mut tx, self.ruang.id, self.jalan_id, false).await?;
+        db::jalan::tunggu(&mut tx, self.ruang.id, self.jalan_id, None).await?;
         tx.commit().await?;
         self.milik = milik;
         Ok(langkah)
@@ -322,8 +330,9 @@ impl Pelaksana {
 
     /// Tidak menambah langkah: panggilan yang sama diulang setelah jedanya.
     async fn penuh(&mut self, jeda: Duration) -> Result<(Option<Value>, bool), Galat> {
+        let detik = jeda.as_secs().max(1);
         let (mut tx, milik) = self.buka().await?;
-        let kali = db::jalan::tunggu(&mut tx, self.ruang.id, self.jalan_id, true).await?;
+        let kali = db::jalan::tunggu(&mut tx, self.ruang.id, self.jalan_id, Some(detik)).await?;
         tx.commit().await?;
         self.milik = milik;
         if kali > MAKS_TUNGGU {
@@ -331,7 +340,7 @@ impl Pelaksana {
             self.sudah_baca = false;
             return self.pindah("ai_penuh").await;
         }
-        self.tunggu = Some(jeda.as_secs().max(1));
+        self.tunggu = Some(detik);
         Ok((None, false))
     }
 
@@ -369,35 +378,31 @@ impl Pelaksana {
                 }
             }
         };
-        let keputusan = match keputusan {
+        match keputusan {
             Err(Galat::AiPenuh(jeda)) => {
                 let mut c = db.acquire().await?;
                 // Sebagian terbaca: hitungan tunggu mulai lagi.
                 let sisa = db::kasus::pesan_belum_dibaca(&mut c, self.ruang.id).await?;
                 if sisa.len() < jumlah {
-                    db::jalan::tunggu(&mut c, self.ruang.id, self.jalan_id, false).await?;
+                    db::jalan::tunggu(&mut c, self.ruang.id, self.jalan_id, None).await?;
                 }
                 drop(c);
                 return self.penuh(jeda).await;
             }
-            k => k?,
-        };
+            k => drop(k?),
+        }
         let (mut tx, milik) = self.buka().await?;
-        // Tenggat bisa memotong pembacaan, jadi dihitung yang benar-benar terbaca.
-        let sisa = db::kasus::pesan_belum_dibaca(&mut tx, self.ruang.id).await?;
-        let terbaca = jumlah.saturating_sub(sisa.len());
+        // Dari database, supaya yang terbaca sebelum jeda kuota ikut dihitung.
+        let (terbaca, dicatat, ragu) =
+            db::jalan::terbaca(&mut tx, self.ruang.id, self.jalan_id).await?;
         // R4: sebelum agen mencari potongan, ruang belum punya kasus untuk disinkronkan.
         if db::kasus::ada(&mut tx, self.ruang.id).await? {
             kasus::sinkron(&mut tx, &self.ruang).await?;
         }
-        let ragu = keputusan
-            .iter()
-            .filter(|k| k.jenis == "tidak_jelas")
-            .count();
         let b = Baru {
             alat: None,
             judul: format!("Membaca {terbaca} pesan"),
-            hasil: json!({ "teks": format!("{} keputusan dicatat, {ragu} belum jelas.", keputusan.len()) }),
+            hasil: json!({ "teks": format!("{dicatat} keputusan dicatat, {ragu} belum jelas.") }),
             item: vec![],
         };
         Ok((Some(self.simpan(tx, milik, b).await?), false))

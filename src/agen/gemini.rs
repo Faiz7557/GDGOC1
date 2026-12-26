@@ -2,7 +2,10 @@
 //! `contents[]` milik Gemini.
 
 use super::{Alat, GalatOtak, Keluaran, Masukan, Pakai, Panggilan};
-use reqwest::header::RETRY_AFTER;
+use reqwest::{
+    header::{HeaderValue, RETRY_AFTER},
+    redirect::Policy,
+};
 use serde_json::{Value, json};
 use std::{fmt, time::Duration};
 
@@ -18,7 +21,7 @@ const MAKS_TOKEN_MASUK: usize = 1_048_576;
 pub struct Gemini {
     http: reqwest::Client,
     url: String,
-    kunci: String,
+    kunci: HeaderValue,
     pub(super) model: String,
     pub(super) lama: Duration,
 }
@@ -53,16 +56,23 @@ impl Gemini {
         // Usang karena tanpa pertukaran kunci pasca-kuantum; gantinya aws-lc, penyedia kedua.
         #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
+        let mut kunci = HeaderValue::from_str(kunci).map_err(|_| {
+            eprintln!("ai: kunci tidak sah, AI mati");
+            GalatOtak::Jaringan
+        })?;
+        kunci.set_sensitive(true);
         Ok(Gemini {
             http: reqwest::Client::builder()
                 .timeout(lama)
+                // Pengalihan akan membawa header kunci ke alamat lain.
+                .redirect(Policy::none())
                 .build()
                 .map_err(|_| {
                     eprintln!("ai: klien HTTP gagal dibuat, AI mati");
                     GalatOtak::Jaringan
                 })?,
             url: url.into(),
-            kunci: kunci.into(),
+            kunci,
             model: model.into(),
             lama,
         })
@@ -81,7 +91,7 @@ impl Gemini {
                 self.url, self.model
             ))
             // Lewat header, bukan `?key=`: URL bisa tercatat di log.
-            .header("x-goog-api-key", &self.kunci)
+            .header("x-goog-api-key", self.kunci.clone())
             .json(badan)
             .send()
             .await;
@@ -133,7 +143,17 @@ impl Gemini {
             return gagal(GalatOtak::Http(kode), Tagih::Tidak, ulang);
         }
         match balasan.json::<Value>().await {
-            Ok(v) => urai(v),
+            Ok(v) => {
+                let mut coba = urai(v);
+                // Balasan cacat sering hanya sekali: diulang sebelum pindah mode.
+                if matches!(
+                    coba.hasil,
+                    Err(GalatOtak::Jawaban("tidak selesai" | "kosong"))
+                ) {
+                    coba.ulang = Some(jeda);
+                }
+                coba
+            }
             Err(e) => gagal(sebab(&e), Tagih::Pesanan, Some(jeda)),
         }
     }
@@ -292,6 +312,8 @@ fn urai(mut v: Value) -> Coba {
             Err(GalatOtak::Jawaban("ditolak model"))
         } else if !selesai {
             Err(GalatOtak::Jawaban("tidak selesai"))
+        } else if k.teks.is_none() && k.panggilan.is_none() {
+            Err(GalatOtak::Jawaban("kosong"))
         } else {
             Ok(k)
         },

@@ -1,7 +1,8 @@
 use crate::{
     Keadaan,
     agen::{
-        Masukan, Tujuan, anggaran::panggil_berbayar, baca::INSTRUKSI_GAMBAR, gemini::pesan_gambar,
+        GalatOtak, Masukan, Tujuan, anggaran::panggil_berbayar, baca::INSTRUKSI_GAMBAR,
+        gemini::pesan_gambar,
     },
     db,
     galat::Galat,
@@ -236,7 +237,11 @@ pub async fn gambar(
         skema: None,
     };
     let balasan = panggil_berbayar(&k.db, ruang.id, &k.otak, m).await;
-    let terbaca = balasan.ok().and_then(|b| b.teks).unwrap_or_default();
+    let terbaca = match balasan {
+        // Gambarnya mungkin baik-baik saja; kuotanya yang penuh.
+        Err(GalatOtak::Penuh(_) | GalatOtak::Http(429)) => return Err(Galat::TerlaluSering),
+        b => b.ok().and_then(|b| b.teks).unwrap_or_default(),
+    };
     let terbaca: String = terbaca.chars().take(MAKS_TEKS).collect();
     // "[email]" bisa lebih panjang daripada alamat pendek yang digantinya.
     let teks: String = rapikan(&terbaca).chars().take(MAKS_TEKS).collect();
