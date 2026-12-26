@@ -13,7 +13,11 @@ use crate::{
 use chrono::NaiveDate;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{
+    collections::HashSet,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
@@ -597,9 +601,10 @@ pub fn periksa_entri(teks: &str, tanggal: NaiveDate, e: Entri) -> Entri {
         && e.janji_hari_kerja.is_none_or(|n| (1..=60).contains(&n))
         && match e.jenis {
             TidakJelas => true,
+            // Membatalkan juga sebuah putusan; kalau lolos, persetujuan lama hidup lagi.
             BukanKeputusan | MintaBukti => !lingkup
                 .iter()
-                .any(|k| memutuskan(k, nomor.as_deref()) || untuk_pembeli(k)),
+                .any(|k| batal(&kata(k)) || memutuskan(k, nomor.as_deref()) || untuk_pembeli(k)),
             j => {
                 milik.iter().any(|k| membuktikan(j, k, nomor.as_deref()))
                     && !berlawanan(j, &dikutip, &lingkup)
@@ -762,7 +767,13 @@ async fn baca_satu(
 
 /// Membaca semua pesan yang belum dibaca dan menyimpan keputusannya. Tidak menyinkronkan kasus.
 /// Pesan yang gagal disimpan tetap belum dibaca. `Galat::AiPenuh` berarti sebagian menunggu kuota.
-pub async fn baca_semua(db: &PgPool, ruang: &Ruang, otak: &Otak) -> Result<Vec<Keputusan>, Galat> {
+/// Sesudah `tenggat` tidak ada pesan baru yang dimulai.
+pub async fn baca_semua(
+    db: &PgPool,
+    ruang: &Ruang,
+    otak: &Otak,
+    tenggat: Option<Instant>,
+) -> Result<Vec<Keputusan>, Galat> {
     let mut koneksi = db.acquire().await?;
     let pesan = db::kasus::pesan_belum_dibaca(&mut koneksi, ruang.id).await?;
     let dikenal = Arc::new(db::kasus::nomor_ruang(&mut koneksi, ruang.id).await?);
@@ -773,6 +784,9 @@ pub async fn baca_semua(db: &PgPool, ruang: &Ruang, otak: &Otak) -> Result<Vec<K
     let mut penuh = None;
     loop {
         while jalan.len() < MAKS_BERSAMAAN {
+            if tenggat.is_some_and(|t| Instant::now() >= t) {
+                break;
+            }
             let Some(p) = antre.next() else { break };
             jalan.spawn(baca_satu(
                 db.clone(),

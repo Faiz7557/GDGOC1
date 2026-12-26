@@ -1,6 +1,9 @@
 use crate::{
     Keadaan,
-    agen::putaran::{self, JenisJalan, Peristiwa},
+    agen::{
+        bersih_teks,
+        putaran::{self, JenisJalan, Peristiwa},
+    },
     db,
     galat::Galat,
     rute::ruang::Ruang,
@@ -32,14 +35,18 @@ fn perintah(badan: &[u8]) -> Result<String, Galat> {
     }
     let v: Value = serde_json::from_slice(badan).map_err(|_| Galat::MasukanSalah)?;
     let teks = match &v["perintah"] {
-        Value::Null if v.is_object() => "",
-        Value::String(t) => t.trim(),
+        Value::Null if v.is_object() => String::new(),
+        Value::String(t) => bersih_teks(t),
         _ => return Err(Galat::MasukanSalah),
     };
     if teks.chars().count() > MAKS_PERINTAH {
         return Err(Galat::MasukanSalah);
     }
-    Ok(if teks.is_empty() { PERINTAH } else { teks }.into())
+    Ok(if teks.is_empty() {
+        PERINTAH.into()
+    } else {
+        teks
+    })
 }
 
 pub async fn mulai(

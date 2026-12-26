@@ -305,7 +305,9 @@ pub(crate) async fn ubah(
 ) -> Result<(), Galat> {
     sqlx::query(
         "UPDATE kasus SET status = $3, nominal = $4, jalur = $5, butuh = $6, alasan = $7,
-           tenggat = $8, janji_sampai = $9, diubah = now()
+           tenggat = $8, janji_sampai = $9, diubah = now(),
+           -- Pertanyaan agen hanya berlaku untuk keadaan saat ditanyakan.
+           catatan = CASE WHEN status = $3 THEN catatan ELSE '' END
          WHERE ruang_id = $1 AND id = $2",
     )
     .bind(ruang_id)
@@ -587,6 +589,7 @@ pub async fn rincian(tx: &mut PgConnection, ruang_id: Uuid, id: Uuid) -> Result<
            'status', k.status, 'nominal', k.nominal, 'jalur', k.jalur, 'butuh', k.butuh,
            'alasan', k.alasan, 'tenggat', k.tenggat, 'janji_sampai', k.janji_sampai,
            'jawaban', k.jawaban,
+           'catatan', CASE WHEN k.status = 'ditahan' THEN nullif(k.catatan, '') END,
            'bukti', (SELECT coalesce(json_agg(u.isi ORDER BY u.urut, u.tanggal, u.baris), '[]')
              FROM (
                SELECT 1 AS urut, c.dilepas_pada AS tanggal, c.baris, json_build_object(

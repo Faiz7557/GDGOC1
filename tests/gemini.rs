@@ -881,6 +881,7 @@ async fn pesan_yang_kena_429_dibaca_lagi(db: PgPool) {
         rencana(),
         penuh(PER_MENIT, "3s"),
         bagian(json!([{ "text": bacaan.to_string() }])),
+        fungsi("lihat_petunjuk", json!({})),
         fungsi("selesai", json!({ "ringkasan": "Sudah diperiksa." })),
     ];
     let (k, ruang, jalan) = siapkan(&db, balasan).await;
@@ -893,7 +894,7 @@ async fn pesan_yang_kena_429_dibaca_lagi(db: PgPool) {
     assert_eq!(keadaan_jalan(&db, &ruang, jalan).await, (json!("ai"), 1, 1));
     let p = satu_putaran(&k, &ruang, jalan).await;
     assert!(matches!(p.last(), Some(Peristiwa::Selesai)), "{p:?}");
-    assert_eq!(keadaan_jalan(&db, &ruang, jalan).await, (json!("ai"), 3, 0));
+    assert_eq!(keadaan_jalan(&db, &ruang, jalan).await, (json!("ai"), 4, 0));
     let oleh: String = sqlx::query_scalar(
         "SELECT dibaca_oleh FROM keputusan WHERE ruang_id = $1 AND nomor_pesanan = 'SIM-1008'",
     )
@@ -908,7 +909,7 @@ async fn pesan_yang_kena_429_dibaca_lagi(db: PgPool) {
 async fn pembaca_hibrida_satu_panggilan_untuk_toko_contoh(db: PgPool) {
     let ruang = contoh(&db).await;
     let rekaman = Rekaman::default();
-    baca_semua(&db, &ruang, &Otak::Rekaman(rekaman.clone()))
+    baca_semua(&db, &ruang, &Otak::Rekaman(rekaman.clone()), None)
         .await
         .unwrap();
     let kirim = rekaman.diterima();

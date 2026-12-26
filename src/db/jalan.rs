@@ -12,6 +12,15 @@ pub async fn buat(
     jenis: &str,
     perintah: &str,
 ) -> Result<Uuid, Galat> {
+    // Jalan yang tidak sedang dipegang dianggap ditinggalkan, supaya ruang tidak terkunci.
+    sqlx::query(
+        "UPDATE jalan SET status = 'gagal', dikunci_sampai = NULL
+         WHERE ruang_id = $1 AND status = 'jalan'
+           AND (dikunci_sampai IS NULL OR dikunci_sampai < now())",
+    )
+    .bind(ruang_id)
+    .execute(&mut *tx)
+    .await?;
     // Indeks `jalan_aktif_idx`: satu jalan aktif per ruang.
     sqlx::query_scalar(
         "INSERT INTO jalan (ruang_id, jenis, perintah) VALUES ($1, $2, $3)
@@ -119,7 +128,8 @@ pub async fn langkah(
     .await?)
 }
 
-/// Menyimpan langkah dan mengembalikan isinya untuk dikirim ke peramban.
+/// Menyimpan langkah dan mengembalikan isinya untuk dikirim ke peramban: dari `hasil` hanya
+/// teksnya, karena sisanya (galat, saran, kode) untuk AI.
 pub async fn tambah_langkah(
     tx: &mut PgConnection,
     ruang_id: Uuid,
@@ -136,7 +146,8 @@ pub async fn tambah_langkah(
            FROM langkah WHERE ruang_id = $1 AND jalan_id = $2
            RETURNING nomor, alat, judul, hasil)
          SELECT json_build_object('nomor', l.nomor, 'alat', l.alat, 'judul', l.judul,
-           'hasil', l.hasil, 'mode', j.mode, 'rencana', j.rencana)::text
+           'hasil', json_build_object('teks', l.hasil->>'teks'), 'mode', j.mode,
+           'rencana', j.rencana)::text
          FROM l, jalan j WHERE j.ruang_id = $1 AND j.id = $2",
     )
     .bind(ruang_id)
@@ -164,6 +175,21 @@ pub async fn tunggu(
     .bind(ruang_id)
     .bind(id)
     .bind(tambah)
+    .fetch_one(tx)
+    .await?)
+}
+
+pub async fn sudah_lihat_petunjuk(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    jalan_id: Uuid,
+) -> Result<bool, Galat> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM langkah WHERE ruang_id = $1 AND jalan_id = $2
+           AND alat = 'lihat_petunjuk' AND hasil->>'galat' IS NULL)",
+    )
+    .bind(ruang_id)
+    .bind(jalan_id)
     .fetch_one(tx)
     .await?)
 }
@@ -214,7 +240,8 @@ pub async fn lihat(tx: &mut PgConnection, ruang_id: Uuid, id: Uuid) -> Result<Va
         "SELECT json_build_object('id', j.id, 'jenis', j.jenis, 'perintah', j.perintah,
            'mode', j.mode, 'status', j.status, 'rencana', j.rencana,
            'langkah', (SELECT coalesce(json_agg(json_build_object('nomor', nomor, 'alat', alat,
-               'judul', judul, 'hasil', hasil, 'dibuat', dibuat) ORDER BY nomor), '[]')
+               'judul', judul, 'hasil', json_build_object('teks', hasil->>'teks'),
+               'dibuat', dibuat) ORDER BY nomor), '[]')
              FROM langkah WHERE ruang_id = $1 AND jalan_id = $2))::text
          FROM jalan j WHERE j.ruang_id = $1 AND j.id = $2",
     )
@@ -300,6 +327,25 @@ pub async fn keputusan(
     .bind(ruang_id)
     .bind(id)
     .fetch_optional(tx)
+    .await?)
+}
+
+/// Ada persetujuan aktif untuk pesanan ini yang tidak lebih baru daripada `tanggal`.
+pub async fn ada_persetujuan(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    nomor: &str,
+    tanggal: NaiveDate,
+) -> Result<bool, Galat> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM keputusan
+         WHERE ruang_id = $1 AND nomor_pesanan = $2 AND tanggal <= $3 AND aktif
+           AND jenis IN ('banding_disetujui','klaim_disetujui','keberatan_disetujui'))",
+    )
+    .bind(ruang_id)
+    .bind(nomor)
+    .bind(tanggal)
+    .fetch_one(tx)
     .await?)
 }
 

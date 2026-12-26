@@ -6,6 +6,24 @@ pub mod putaran;
 
 use serde_json::Value;
 
+/// Karakter kontrol dibuang dari semua teks: Postgres menolak NUL di `text` maupun `jsonb`.
+pub fn bersih(v: &mut Value) {
+    match v {
+        Value::String(t) => *t = bersih_teks(t),
+        Value::Array(a) => a.iter_mut().for_each(bersih),
+        Value::Object(o) => o.values_mut().for_each(bersih),
+        _ => {}
+    }
+}
+
+pub fn bersih_teks(t: &str) -> String {
+    t.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
 /// Siapa yang membaca pesan dan menyelidiki.
 #[derive(Debug, Clone, Default)]
 pub enum Otak {

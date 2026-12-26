@@ -5,14 +5,17 @@ use super::{
     Masukan, Otak, Tujuan, alat,
     anggaran::panggil_berbayar,
     baca::baca_semua,
+    bersih,
     gemini::{hasil_alat, pesan_pengguna},
 };
 use crate::{Keadaan, agen::GalatOtak, db, galat::Galat, kasus, rute::ruang::Ruang};
 use chrono::{DateTime, Utc};
-use futures_util::{Stream, stream};
+use futures_util::{FutureExt, Stream, stream};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Transaction};
 use std::{
+    collections::HashSet,
+    panic::AssertUnwindSafe,
     pin::pin,
     time::{Duration, Instant},
 };
@@ -42,8 +45,7 @@ const MAKS_LANGKAH: usize = 30;
 const MAKS_PUTARAN: Duration = Duration::from_secs(50);
 /// Tunggu kuota AI berturut-turut sebelum pindah ke mode aturan.
 const MAKS_TUNGGU: i16 = 5;
-const RINGKASAN: &str =
-    "Pemeriksaan selesai. Yang bisa ditagih dan yang perlu jawabanmu ada di daftar.";
+const DIPENDEKKAN: &str = "Diganti hasil yang lebih baru.";
 
 #[derive(Debug, Clone, Copy)]
 pub enum JenisJalan {
@@ -93,6 +95,16 @@ pub async fn lanjut(
     ruang: &Ruang,
     jalan_id: Uuid,
 ) -> Result<impl Stream<Item = Peristiwa> + Send + use<>, Galat> {
+    lanjut_dalam(k, ruang, jalan_id, MAKS_PUTARAN).await
+}
+
+/// `lanjut` dengan batas waktu putaran sendiri, untuk uji.
+pub async fn lanjut_dalam(
+    k: &Keadaan,
+    ruang: &Ruang,
+    jalan_id: Uuid,
+    maks: Duration,
+) -> Result<impl Stream<Item = Peristiwa> + Send + use<>, Galat> {
     let mut c = k.db.acquire().await?;
     let milik = db::jalan::ambil(&mut c, ruang.id, jalan_id).await?;
     // Kapasitas satu: agen tidak berlari jauh di depan pembacanya.
@@ -106,6 +118,8 @@ pub async fn lanjut(
                 milik,
                 sudah_baca: false,
                 tunggu: None,
+                maks,
+                mulai_putaran: Instant::now(),
             };
             drop(c);
             tokio::spawn(pelaku.putar(kirim));
@@ -129,6 +143,8 @@ struct Pelaksana {
     sudah_baca: bool,
     /// Terisi bila putaran ini harus berhenti menunggu kuota AI.
     tunggu: Option<u64>,
+    maks: Duration,
+    mulai_putaran: Instant,
 }
 
 struct Baru<'a> {
@@ -142,15 +158,16 @@ type Tx = Transaction<'static, Postgres>;
 
 impl Pelaksana {
     async fn putar(mut self, kirim: mpsc::Sender<Peristiwa>) {
-        let mulai = Instant::now();
         let akhir = loop {
             if kirim.is_closed() {
                 break None;
             }
-            if mulai.elapsed() > MAKS_PUTARAN {
+            if self.mulai_putaran.elapsed() > self.maks {
                 break Some(Peristiwa::Lanjut);
             }
-            match self.satu_langkah().await {
+            // Panik (R11) tidak boleh meninggalkan giliran terkunci dan aliran tanpa penutup.
+            let langkah = AssertUnwindSafe(self.satu_langkah()).catch_unwind().await;
+            match langkah.unwrap_or(Err(Galat::Gangguan)) {
                 Ok((langkah, selesai)) => {
                     if let Some(l) = langkah
                         && kirim.send(Peristiwa::Langkah(l)).await.is_err()
@@ -229,11 +246,13 @@ impl Pelaksana {
         // Urutan tetap pendek dan harus sampai selesai, jadi batasnya hanya untuk AI.
         if !aturan && lama.len() >= MAKS_LANGKAH {
             let (mut tx, milik) = self.buka().await?;
-            db::jalan::selesaikan(&mut tx, ruang_id, jalan_id).await?;
+            let hasil = self
+                .tutup(&mut tx, "Pemeriksaan dihentikan di batas langkah.")
+                .await?;
             let b = Baru {
                 alat: Some("selesai"),
                 judul: "Pekerjaan ditutup".into(),
-                hasil: json!({ "teks": RINGKASAN }),
+                hasil,
                 item: vec![],
             };
             return Ok((Some(self.simpan(tx, milik, b).await?), true));
@@ -251,11 +270,7 @@ impl Pelaksana {
             return self.pindah("galat_berulang").await;
         }
 
-        let mut item = vec![pesan_pengguna(&jalan.perintah)];
-        for (_, _, i) in &lama {
-            let i: Vec<Value> = serde_json::from_str(i).map_err(|_| Galat::Gangguan)?;
-            item.extend(i);
-        }
+        let item = riwayat(&jalan.perintah, &lama)?;
         let m = Masukan {
             tujuan: Tujuan::Selidik,
             instruksi: INSTRUKSI,
@@ -273,6 +288,7 @@ impl Pelaksana {
         };
         let (mut tx, milik) = self.buka().await?;
         let mut item = balasan.item;
+        item.iter_mut().for_each(bersih);
         let Some(p) = balasan.panggilan else {
             item.push(pesan_pengguna("Lanjutkan dengan memanggil alat."));
             let b = Baru {
@@ -336,7 +352,8 @@ impl Pelaksana {
         let otak = if aturan { &mati } else { &self.k.otak };
         let db = self.k.db.clone();
         let keputusan = {
-            let mut baca = pin!(baca_semua(&db, &self.ruang, otak));
+            let tenggat = self.mulai_putaran + self.maks;
+            let mut baca = pin!(baca_semua(&db, &self.ruang, otak, Some(tenggat)));
             loop {
                 tokio::select! {
                     k = &mut baca => break k,
@@ -366,6 +383,9 @@ impl Pelaksana {
             k => k?,
         };
         let (mut tx, milik) = self.buka().await?;
+        // Tenggat bisa memotong pembacaan, jadi dihitung yang benar-benar terbaca.
+        let sisa = db::kasus::pesan_belum_dibaca(&mut tx, self.ruang.id).await?;
+        let terbaca = jumlah.saturating_sub(sisa.len());
         // R4: sebelum agen mencari potongan, ruang belum punya kasus untuk disinkronkan.
         if db::kasus::ada(&mut tx, self.ruang.id).await? {
             kasus::sinkron(&mut tx, &self.ruang).await?;
@@ -376,11 +396,19 @@ impl Pelaksana {
             .count();
         let b = Baru {
             alat: None,
-            judul: format!("Membaca {jumlah} pesan"),
+            judul: format!("Membaca {terbaca} pesan"),
             hasil: json!({ "teks": format!("{} keputusan dicatat, {ragu} belum jelas.", keputusan.len()) }),
             item: vec![],
         };
         Ok((Some(self.simpan(tx, milik, b).await?), false))
+    }
+
+    /// Menutup pekerjaan tanpa AI: ringkasannya dihitung kode dari kasus yang sudah disinkronkan.
+    async fn tutup(&self, tx: &mut Tx, awal: &str) -> Result<Value, Galat> {
+        kasus::sinkron(tx, &self.ruang).await?;
+        let semua = db::kasus::semua(tx, self.ruang.id).await?;
+        db::jalan::selesaikan(tx, self.ruang.id, self.jalan_id).await?;
+        Ok(json!({ "teks": format!("{awal} {}", alat::hitungan(&semua)) }))
     }
 
     /// Mode tanpa AI. `susun_surat` dengan narasi templat menyusul di tugas 11.
@@ -404,7 +432,12 @@ impl Pelaksana {
             .unwrap_or("selesai");
         let (mut tx, milik) = self.buka().await?;
         db::jalan::mode_aturan(&mut tx, self.ruang.id, self.jalan_id).await?;
-        let h = if nama == "periksa_kasus" {
+        let h = if nama == "selesai" {
+            alat::HasilAlat {
+                judul: "Selesai".into(),
+                hasil: self.tutup(&mut tx, "Pemeriksaan selesai.").await?,
+            }
+        } else if nama == "periksa_kasus" {
             // Semua sekaligus: batas 20 hanya untuk AI.
             let semua: Vec<Uuid> = db::kasus::semua(&mut tx, self.ruang.id)
                 .await?
@@ -420,7 +453,6 @@ impl Pelaksana {
                 "buat_rencana" => json!({ "langkah": [
                     "Baca pesan baru", "Cari potongan yang mungkin salah",
                     "Periksa tiap kasus dengan aturan", "Rangkum hasilnya" ] }),
-                "selesai" => json!({ "ringkasan": RINGKASAN }),
                 _ => json!({}),
             };
             let argumen = argumen.to_string();
@@ -434,6 +466,36 @@ impl Pelaksana {
         };
         Ok((Some(self.simpan(tx, milik, b).await?), nama == "selesai"))
     }
+}
+
+/// Percakapan untuk AI. Hasil lama dari panggilan yang persis sama diganti penanda pendek;
+/// panggilan model (id dan tanda pikirannya) dibiarkan utuh.
+fn riwayat(perintah: &str, lama: &[db::jalan::Lama]) -> Result<Vec<Value>, Galat> {
+    let mut sudah = HashSet::new();
+    let mut langkah = Vec::with_capacity(lama.len());
+    for (_, galat, item) in lama.iter().rev() {
+        let mut item: Vec<Value> = serde_json::from_str(item).map_err(|_| Galat::Gangguan)?;
+        let panggilan = item
+            .iter()
+            .flat_map(|i| i["parts"].as_array().into_iter().flatten())
+            .find_map(|p| p.get("functionCall"))
+            .map(|f| format!("{} {}", f["name"], f["args"]));
+        if let Some(p) = panggilan {
+            if sudah.contains(&p) {
+                for i in &mut item {
+                    if let Some(r) = i.pointer_mut("/parts/0/functionResponse/response") {
+                        *r = json!({ "teks": DIPENDEKKAN });
+                    }
+                }
+            } else if galat.is_none() {
+                sudah.insert(p);
+            }
+        }
+        langkah.push(item);
+    }
+    let mut hasil = vec![pesan_pengguna(perintah)];
+    hasil.extend(langkah.into_iter().rev().flatten());
+    Ok(hasil)
 }
 
 /// Galat yang sama dari alat yang sama tiga kali berturut-turut.

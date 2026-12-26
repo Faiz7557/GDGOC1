@@ -4,6 +4,7 @@
 use super::{
     Alat,
     baca::{Entri, periksa_entri},
+    bersih,
 };
 use crate::{
     aturan::{Angka, Jenis, JenisKeputusan},
@@ -15,6 +16,7 @@ use crate::{
 };
 use serde_json::{Value, json};
 use sqlx::PgConnection;
+use std::collections::HashSet;
 use uuid::Uuid;
 
 const MAKS_KUTIPAN: usize = 120;
@@ -133,9 +135,26 @@ fn kutip(teks: &str) -> String {
 
 fn memuat_angka(teks: &str) -> bool {
     teks.chars().any(char::is_numeric)
-        || teks
-            .split(|c: char| !c.is_alphabetic())
-            .any(|k| k.eq_ignore_ascii_case("rp"))
+        || teks.split(|c: char| !c.is_alphabetic()).any(|k| {
+            ["rp", "rupiah", "juta", "jt", "ribu", "rb"]
+                .iter()
+                .any(|s| k.eq_ignore_ascii_case(s))
+        })
+}
+
+/// Untuk teks AI yang dibaca penjual. Nomor pesanan ruang ini boleh ditulis.
+fn larangan(teks: &str, nomor: &HashSet<String>) -> Option<Value> {
+    let sisa: Vec<&str> = teks
+        .split(|c: char| !(c.is_alphanumeric() || c == '-'))
+        .filter(|t| !nomor.contains(t.trim_matches('-')))
+        .collect();
+    let sisa = sisa.join(" ");
+    if memuat_angka(&sisa) {
+        return Some(tanpa_angka());
+    }
+    sisa.split(|c: char| !c.is_alphabetic())
+        .any(|k| k.eq_ignore_ascii_case("pasti") || k.eq_ignore_ascii_case("dijamin"))
+        .then(|| galat("memuat_janji", "Tulis ulang tanpa menjanjikan hasil."))
 }
 
 fn galat(kode: &str, saran: &str) -> Value {
@@ -168,7 +187,8 @@ pub async fn jalankan(
     nama: &str,
     argumen: &str,
 ) -> Result<HasilAlat, Galat> {
-    let a: Value = serde_json::from_str(argumen).unwrap_or(Value::Null);
+    let mut a: Value = serde_json::from_str(argumen).unwrap_or(Value::Null);
+    bersih(&mut a);
     let mut judul = match nama {
         "buat_rencana" => "Menyusun rencana",
         "lihat_petunjuk" => "Mencari potongan yang mungkin salah",
@@ -211,17 +231,32 @@ pub async fn jalankan(
             "belum_tersedia",
             "Lewati surat. Lanjutkan kasus lain atau panggil selesai.",
         ),
-        "selesai" => match isian(&a, "ringkasan", 500) {
-            Some(r) if memuat_angka(r) => tanpa_angka(),
-            Some(r) => {
-                db::jalan::selesaikan(tx, ruang.id, jalan_id).await?;
-                json!({ "teks": r })
-            }
-            None => salah(),
-        },
+        "selesai" => selesai(tx, ruang, jalan_id, &a).await?,
         _ => galat("alat_tidak_dikenal", "Pakai alat yang tersedia."),
     };
     Ok(HasilAlat { judul, hasil })
+}
+
+async fn selesai(
+    tx: &mut PgConnection,
+    ruang: &Ruang,
+    jalan_id: Uuid,
+    a: &Value,
+) -> Result<Value, Galat> {
+    let Some(r) = isian(a, "ringkasan", 500) else {
+        return Ok(salah());
+    };
+    if let Some(g) = larangan(r, &db::kasus::nomor_ruang(tx, ruang.id).await?) {
+        return Ok(g);
+    }
+    if !db::jalan::sudah_lihat_petunjuk(tx, ruang.id, jalan_id).await? {
+        return Ok(galat(
+            "belum_diperiksa",
+            "Panggil lihat_petunjuk dulu, baru selesai.",
+        ));
+    }
+    db::jalan::selesaikan(tx, ruang.id, jalan_id).await?;
+    Ok(json!({ "teks": r }))
 }
 
 async fn rencana(
@@ -236,16 +271,14 @@ async fn rencana(
     else {
         return Ok(salah());
     };
+    let nomor = db::kasus::nomor_ruang(tx, ruang.id).await?;
     let mut rapi = Vec::new();
     for l in langkah {
         let Some(t) = l.as_str().map(str::trim).filter(|t| !t.is_empty()) else {
             return Ok(salah());
         };
-        // Nomor pesanan boleh; rupiah dari AI tidak.
-        if t.split(|c: char| !c.is_alphabetic())
-            .any(|k| k.eq_ignore_ascii_case("rp"))
-        {
-            return Ok(tanpa_angka());
+        if let Some(g) = larangan(t, &nomor) {
+            return Ok(g);
         }
         rapi.push(t.chars().take(MAKS_KUTIPAN).collect::<String>());
     }
@@ -351,6 +384,16 @@ fn daftar_id(v: &Value) -> Option<Vec<Uuid>> {
         .collect()
 }
 
+pub(super) fn hitungan(kasus: &[db::kasus::Kasus]) -> String {
+    let hitung = |s: &str| kasus.iter().filter(|k| k.isi.status == s).count();
+    format!(
+        "{} siap ditagih, {} perlu jawabanmu, {} tidak ditagih.",
+        hitung("siap"),
+        hitung("ditahan"),
+        hitung("tidak_ditagih")
+    )
+}
+
 /// Juga dipakai mode aturan untuk semua kasus sekaligus, tanpa batas 20.
 pub(super) async fn periksa(
     tx: &mut PgConnection,
@@ -367,13 +410,7 @@ pub(super) async fn periksa(
         .into_iter()
         .filter(|k| ids.contains(&k.id))
         .collect();
-    let hitung = |s: &str| diminta.iter().filter(|k| k.isi.status == s).count();
-    let teks = format!(
-        "{} siap ditagih, {} perlu jawabanmu, {} tidak ditagih.",
-        hitung("siap"),
-        hitung("ditahan"),
-        hitung("tidak_ditagih")
-    );
+    let teks = hitungan(&diminta);
     let daftar: Vec<Value> = diminta
         .iter()
         .take(MAKS_KASUS)
@@ -417,7 +454,13 @@ async fn tafsirkan(tx: &mut PgConnection, ruang: &Ruang, a: &Value) -> Result<Va
             kutipan: lama.kutipan,
         },
     );
-    if entri.jenis != jenis {
+    // Arti yang tidak memutuskan akan menghidupkan lagi persetujuan yang lebih lama.
+    let menghidupkan =
+        matches!(
+            jenis,
+            JenisKeputusan::BukanKeputusan | JenisKeputusan::MintaBukti
+        ) && db::jalan::ada_persetujuan(tx, ruang.id, &lama.nomor_pesanan, lama.tanggal).await?;
+    if entri.jenis != jenis || menghidupkan {
         return Ok(galat(
             "bertentangan_dengan_pesan",
             "Arti itu tidak didukung kalimat pesannya. Minta bukti ke penjual.",
@@ -453,8 +496,8 @@ async fn bukti(tx: &mut PgConnection, ruang: &Ruang, a: &Value) -> Result<Value,
             "Hanya kasus ditahan yang bisa ditanya.",
         ));
     }
-    if memuat_angka(pertanyaan) {
-        return Ok(tanpa_angka());
+    if let Some(g) = larangan(pertanyaan, &db::kasus::nomor_ruang(tx, ruang.id).await?) {
+        return Ok(g);
     }
     db::jalan::catatan(tx, ruang.id, id, pertanyaan).await?;
     Ok(json!({ "teks": pertanyaan }))

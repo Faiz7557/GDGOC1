@@ -377,7 +377,9 @@ async fn satu_tempelan_dua_pesanan(db: PgPool) {
     ] });
     let rekaman = Rekaman::new([balasan(&jawab.to_string())]);
     let otak = Otak::Rekaman(rekaman.clone());
-    let hasil = baca_semua(&db, &ruang(&db).await, &otak).await.unwrap();
+    let hasil = baca_semua(&db, &ruang(&db).await, &otak, None)
+        .await
+        .unwrap();
     let mut arti: Vec<_> = hasil
         .iter()
         .map(|k| {
@@ -429,7 +431,7 @@ async fn koreksi_penjual_menang(db: PgPool) {
     assert_eq!(angka(&db, kasus).await, 1);
     // Pembacaan ulang tidak menimpanya.
     jalankan(&db, "UPDATE dokumen SET dibaca_pada = NULL").await;
-    baca_semua(&db, &ruang(&db).await, &Otak::Mati)
+    baca_semua(&db, &ruang(&db).await, &Otak::Mati, None)
         .await
         .unwrap();
     assert_eq!(angka(&db, baru).await, 1);
@@ -485,7 +487,7 @@ async fn gambar_tanpa_pembenaran_bukan_bukti(db: PgPool) {
     assert_eq!(rekaman.diterima().len(), 1);
     let id = hasil["id"].as_str().unwrap();
 
-    baca_semua(&db, &ruang(&db).await, &Otak::Mati)
+    baca_semua(&db, &ruang(&db).await, &Otak::Mati, None)
         .await
         .unwrap();
     let p = data_pesan(&app, &cookie, id).await;
@@ -564,11 +566,11 @@ async fn otak_mati_memakai_aturan(db: PgPool) {
     let kode = kirim(&ai, &cookie, "POST", "/api/ruang/contoh", "").await.0;
     assert_eq!(kode, 200);
     let ruang = ruang(&db).await;
-    let hasil = baca_semua(&db, &ruang, &Otak::Mati).await.unwrap();
+    let hasil = baca_semua(&db, &ruang, &Otak::Mati, None).await.unwrap();
     assert_eq!(hasil.len(), 8);
     assert!(hasil.iter().all(|k| k.dibaca_oleh == "aturan"));
     assert!(
-        baca_semua(&db, &ruang, &Otak::Mati)
+        baca_semua(&db, &ruang, &Otak::Mati, None)
             .await
             .unwrap()
             .is_empty()
@@ -581,7 +583,7 @@ async fn otak_mati_memakai_aturan(db: PgPool) {
         balasan(r#"{"entri":[]}"#),
         balasan("bukan json"),
     ]));
-    let hasil = baca_semua(&db, &ruang, &otak).await.unwrap();
+    let hasil = baca_semua(&db, &ruang, &otak, None).await.unwrap();
     assert_eq!(hasil.len(), 8);
     assert_eq!(hasil.iter().filter(|k| k.dibaca_oleh == "ai").count(), 1);
 
@@ -589,8 +591,8 @@ async fn otak_mati_memakai_aturan(db: PgPool) {
     jalankan(&db, "DELETE FROM keputusan").await;
     jalankan(&db, "UPDATE dokumen SET dibaca_pada = NULL").await;
     let (a, b) = tokio::join!(
-        baca_semua(&db, &ruang, &Otak::Mati),
-        baca_semua(&db, &ruang, &Otak::Mati)
+        baca_semua(&db, &ruang, &Otak::Mati, None),
+        baca_semua(&db, &ruang, &Otak::Mati, None)
     );
     assert_eq!(a.unwrap().len() + b.unwrap().len(), 8);
     assert_eq!(angka(&db, "SELECT count(*) FROM keputusan").await, 8);
@@ -727,7 +729,9 @@ async fn nomor_berputusan_yang_dilewati_ai_ditanyakan(db: PgPool) {
         "nominal": null, "janji_hari_kerja": null, "kutipan": "Banding SIM-1001 disetujui." } ] });
     let rekaman = Rekaman::new([balasan(&jawab.to_string())]);
     let otak = Otak::Rekaman(rekaman.clone());
-    let hasil = baca_semua(&db, &ruang(&db).await, &otak).await.unwrap();
+    let hasil = baca_semua(&db, &ruang(&db).await, &otak, None)
+        .await
+        .unwrap();
     let arti: Vec<_> = hasil
         .iter()
         .filter(|k| k.dokumen_id.to_string() == id)
