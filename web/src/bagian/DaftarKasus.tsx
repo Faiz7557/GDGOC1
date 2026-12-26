@@ -68,7 +68,7 @@ function Baris({ k, hariIni }: { k: Kasus; hariIni: string }) {
 export function DaftarKasus({ kasus, hariIni }: { kasus: Kasus[]; hariIni: string }) {
   const sah = kasus.filter((k) => k.status === 'tidak_ditagih')
   const baris = (isi: Kasus[]) => (
-    <ul>
+    <ul role="list">
       {isi.map((k) => (
         <Baris key={k.id} k={k} hariIni={hariIni} />
       ))}
@@ -90,7 +90,8 @@ export function DaftarKasus({ kasus, hariIni }: { kasus: Kasus[]; hariIni: strin
         <details className="sah">
           <summary>
             <h2>Potongan sah ({sah.length})</h2>
-            <span>lihat alasannya</span>
+            <span className="saat-tutup">lihat alasannya</span>
+            <span className="saat-buka">sembunyikan</span>
           </summary>
           {baris(sah)}
         </details>

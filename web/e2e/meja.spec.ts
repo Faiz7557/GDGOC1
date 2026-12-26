@@ -37,11 +37,7 @@ test('toko contoh menampilkan angka utama', async () => {
 
 test('urut tenggat lalu rupiah', async () => {
   const perlu = page.getByRole('region', { name: 'Perlu kamu' }).getByRole('listitem')
-  await expect(perlu).toHaveCount(4)
-  const teks = await perlu.allInnerTexts()
-  const letak = (nomor: string) => teks.findIndex((t) => t.includes(nomor))
-  expect(letak('SIM-1007')).toBeGreaterThanOrEqual(0)
-  expect(letak('SIM-1007')).toBeLessThan(letak('SIM-1010'))
+  await expect(perlu.locator('.nomor')).toHaveText(['SIM-1007', 'SIM-1009', 'SIM-1008', 'SIM-1010'])
   await expect(perlu.filter({ hasText: 'SIM-1007' })).toContainText('sisa 4 hari')
   await expect(perlu.filter({ hasText: 'SIM-1007' })).toContainText('Butuh jawabanmu')
 })

@@ -64,9 +64,12 @@ export function App() {
   const hapus = () =>
     jalankan(async () => {
       await api('DELETE', '/ruang')
+      // Dikosongkan dulu: bila GET berikutnya gagal, data yang sudah dihapus tidak boleh tetap tampil.
+      setData(null)
       setSendiri(false)
+      const baru = await muat()
       pindahFokus.current = true
-      setData(await muat())
+      setData(baru)
     })
 
   const peringatan = galat && !dihapus && (

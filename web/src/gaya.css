@@ -107,6 +107,7 @@ li > .rupiah { font-weight: 700; text-align: right; }
 .sah summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
 .sah summary::before { content: '▸'; }
 .sah[open] summary::before { content: '▾'; }
+.sah:not([open]) .saat-buka, .sah[open] .saat-tutup { display: none; }
 .sah summary span { color: var(--aksi); text-decoration: underline; }
 
 dialog { max-width: min(400px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--tepi); border-radius: 8px; color: inherit; }

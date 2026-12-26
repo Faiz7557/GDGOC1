@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { DaftarKasus, tulisTanggal } from '../bagian/DaftarKasus'
 import { Rupiah } from '../bagian/Rupiah'
 import { MEREK } from '../merek'
@@ -16,8 +16,19 @@ export function MejaKerja({ data, sibuk, ulang, hapus }: Props) {
   }
   const { angka, kasus } = data
   const contoh = data.mode === 'contoh'
-  const belumDiperiksa = data.mode_ai && !kasus.length && !data.jalan && data.jumlah_pesanan > 0
-  const tidakAda = !belumDiperiksa && data.jumlah_pesanan > 0 && kasus.every((k) => k.status === 'tidak_ditagih')
+  // Mode AI: tanpa kasus baru berarti "tidak ada" setelah pemeriksaannya selesai.
+  const belumTuntas = data.mode_ai && !kasus.length && data.jumlah_pesanan > 0 && data.jalan?.status !== 'selesai'
+  const diperiksa = belumTuntas && data.jalan?.status === 'jalan'
+  const belumDiperiksa = belumTuntas && !diperiksa
+  const tidakAda = !belumTuntas && data.jumlah_pesanan > 0 && kasus.every((k) => k.status === 'tidak_ditagih')
+
+  useEffect(() => {
+    const diLuar = (e: PointerEvent) => {
+      if (!menu.current!.contains(e.target as Node)) menu.current!.open = false
+    }
+    document.addEventListener('pointerdown', diLuar)
+    return () => document.removeEventListener('pointerdown', diLuar)
+  }, [])
 
   return (
     <>
@@ -27,7 +38,7 @@ export function MejaKerja({ data, sibuk, ulang, hapus }: Props) {
           {contoh ? 'Toko contoh' : 'Datamu'}, {tulisTanggal(data.hari_ini)}
           {!data.mode_ai && <span className="tanda">Mode tanpa AI</span>}
         </p>
-        <details className="menu" ref={menu}>
+        <details className="menu" ref={menu} onKeyDown={(e) => e.key === 'Escape' && tutupMenu()}>
           <summary>Menu</summary>
           <div>
             {contoh && (
@@ -38,7 +49,7 @@ export function MejaKerja({ data, sibuk, ulang, hapus }: Props) {
                 Ulang toko contoh
               </button>
             )}
-            <button type="button" onClick={() => dialog.current?.showModal()}>
+            <button type="button" onClick={() => !sibuk && dialog.current?.showModal()} aria-disabled={sibuk}>
               Hapus semua data
             </button>
           </div>
@@ -46,6 +57,7 @@ export function MejaKerja({ data, sibuk, ulang, hapus }: Props) {
       </header>
 
       <main>
+        <p role="status">{sibuk && 'Memproses…'}</p>
         <h1 tabIndex={-1}>
           <span>Bisa ditagih sekarang</span>
           <span className="total" data-testid="bisa-ditagih">
@@ -85,6 +97,7 @@ export function MejaKerja({ data, sibuk, ulang, hapus }: Props) {
             <p role="status">{pesan}</p>
           </div>
         )}
+        {diperiksa && <p className="kosong">Sedang diperiksa. {data.jumlah_pesanan} pesanan sudah masuk.</p>}
         {tidakAda && <p className="kosong">Tidak ada yang perlu ditagih dari {data.jumlah_pesanan} pesanan.</p>}
 
         <DaftarKasus kasus={kasus} hariIni={data.hari_ini} />
