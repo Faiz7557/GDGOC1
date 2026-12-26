@@ -57,7 +57,7 @@ flowchart LR
 | Tulis Excel (contoh dan uji) | `rust_xlsxwriter` | 0.107 |
 | HTTP keluar | `reqwest` dengan `rustls` | 0.13 |
 | Lain-lain | `serde`, `serde_json`, `chrono`, `uuid`, `sha2`, `regex`, `thiserror`, `tracing` | terbaru |
-| Antarmuka | React, Vite, TypeScript, `react-router`, Tailwind CSS | 19, 8, 7, 8, 4 |
+| Antarmuka | React, Vite, TypeScript, CSS biasa, navigasi lewat `location.hash` | 19, 8, 7 |
 | Uji antarmuka | Playwright | 1.66 |
 
 Kombinasi `axum`, `vercel_runtime`, `sqlx`, `calamine`, dan `reqwest` di atas sudah lolos `cargo check` di laptop ini pada 26 Desember 2026. Deploy-nya belum dicoba.
