@@ -974,16 +974,27 @@ async fn kirim_ulang_hari_sama(db: &PgPool, arti: &str, rute: &str, badan: Value
     let t = toko(db).await;
     let (id, jalan) = disetujui_dan_dikirim(db, &t).await;
     lanjut(&t.k, &t.ruang, &jalan).await;
-    sqlx::query(
-        "INSERT INTO keputusan
-           (ruang_id, dokumen_id, nomor_pesanan, jenis, tanggal, kutipan, dibaca_oleh)
-         SELECT ruang_id, dokumen_id, 'SIM-1001', $1, '2026-12-28', 'Balasan.', 'aturan'
-         FROM keputusan LIMIT 1",
+    // Balasan adalah dokumen baru; koreksinya baris keputusan lain atas dokumen yang sama.
+    let dokumen: Uuid = sqlx::query_scalar(
+        "INSERT INTO dokumen (ruang_id, asal, teks, tanggal)
+         VALUES ($1, 'tempel', 'Balasan.', '2026-12-28') RETURNING id",
     )
-    .bind(arti)
-    .execute(db)
+    .bind(t.ruang.id)
+    .fetch_one(db)
     .await
     .unwrap();
+    let catat = || {
+        sqlx::query(
+            "INSERT INTO keputusan
+               (ruang_id, dokumen_id, nomor_pesanan, jenis, tanggal, kutipan, dibaca_oleh)
+             VALUES ($1, $2, 'SIM-1001', $3, '2026-12-28', 'Balasan.', 'aturan')",
+        )
+        .bind(t.ruang.id)
+        .bind(dokumen)
+        .bind(arti)
+        .execute(db)
+    };
+    catat().await.unwrap();
     let mut tx = db.begin().await.unwrap();
     kasus::sinkron(&mut tx, &t.ruang).await.unwrap();
     tx.commit().await.unwrap();
@@ -995,6 +1006,13 @@ async fn kirim_ulang_hari_sama(db: &PgPool, arti: &str, rute: &str, badan: Value
     assert_eq!(kode, 200, "{b}");
     lanjut(&t.k, &t.ruang, b["jalan_id"].as_str().unwrap()).await;
     assert_eq!(hitung(db, "kiriman").await, 2);
+    // Koreksi atas balasan lama sesudah kirim ulang bukan jawaban kiriman baru.
+    sqlx::query("UPDATE keputusan SET aktif = false WHERE dokumen_id = $1")
+        .bind(dokumen)
+        .execute(db)
+        .await
+        .unwrap();
+    catat().await.unwrap();
     let mut tx = db.begin().await.unwrap();
     kasus::sinkron(&mut tx, &t.ruang).await.unwrap();
     tx.commit().await.unwrap();
@@ -1063,11 +1081,12 @@ async fn batal_setuju_lawan_kirim(db: PgPool) {
         for _ in 0..200 {
             let n: i64 = sqlx::query_scalar(antre).fetch_one(&db).await.unwrap();
             if n >= 2 {
-                break;
+                penahan.commit().await.unwrap();
+                return;
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
-        penahan.commit().await.unwrap();
+        panic!("dua permintaan tidak pernah antre di kunci ruang");
     };
     let ((kode, b), (), ()) = tokio::join!(
         kirim(&t, "POST", &rute, Value::Null),
@@ -1085,9 +1104,42 @@ async fn batal_setuju_lawan_kirim(db: PgPool) {
     }
 }
 
+/// Kasus yang keluar dari `siap` di antara dua langkah tidak boleh menggeser antrean.
 #[sqlx::test]
-async fn templat_ruang_besar_bertahap(db: PgPool) {
+async fn templat_bertahap_tidak_melompati_kasus(db: PgPool) {
     let t = toko(&db).await;
+    ruang_besar(&db, &t).await;
+    for sql in [
+        "CREATE FUNCTION tutup_satu() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+           IF NEW.alat = 'susun_surat' AND NOT EXISTS (SELECT 1 FROM langkah
+               WHERE jalan_id = NEW.jalan_id AND alat = 'susun_surat') THEN
+             UPDATE kasus SET status = 'ditutup' WHERE id = (SELECT k.id FROM kasus k
+               JOIN surat s ON s.kasus_id = k.id WHERE k.status = 'siap'
+               ORDER BY k.dibuat, k.id LIMIT 1);
+           END IF;
+           RETURN NEW; END $$",
+        "CREATE TRIGGER tutup_satu BEFORE INSERT ON langkah
+         FOR EACH ROW EXECUTE FUNCTION tutup_satu()",
+    ] {
+        sqlx::query(sql).execute(&db).await.unwrap();
+    }
+    let jalan = putaran::mulai(&db, &t.ruang, JenisJalan::Periksa, "Periksa.")
+        .await
+        .unwrap();
+    for _ in 0..5 {
+        lanjut(&t.k, &t.ruang, &jalan.to_string()).await;
+    }
+    let tanpa: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM kasus k WHERE status = 'siap'
+           AND NOT EXISTS (SELECT 1 FROM surat s WHERE s.kasus_id = k.id)",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(tanpa, 0);
+}
+
+async fn ruang_besar(db: &PgPool, t: &Toko) {
     for sql in [
         "INSERT INTO pesanan (ruang_id, nomor, status, dibuat_pada)
          SELECT $1, 'BESAR-' || lpad(n::text, 5, '0'),
@@ -1101,12 +1153,14 @@ async fn templat_ruang_besar_bertahap(db: PgPool) {
                           AND jenis = 'penghasilan' LIMIT 1) l
          WHERE p.ruang_id = $1 AND p.nomor LIKE 'BESAR-%'",
     ] {
-        sqlx::query(sql)
-            .bind(t.ruang.id)
-            .execute(&db)
-            .await
-            .unwrap();
+        sqlx::query(sql).bind(t.ruang.id).execute(db).await.unwrap();
     }
+}
+
+#[sqlx::test]
+async fn templat_ruang_besar_bertahap(db: PgPool) {
+    let t = toko(&db).await;
+    ruang_besar(&db, &t).await;
     let jalan = putaran::mulai(&db, &t.ruang, JenisJalan::Periksa, "Periksa.")
         .await
         .unwrap();

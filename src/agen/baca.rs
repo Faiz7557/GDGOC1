@@ -361,6 +361,15 @@ fn mungkin_putusan(kalimat: &str) -> bool {
         })
 }
 
+/// Hanya yang masih berjalan; "telah ditinjau" bisa sudah berputusan.
+fn berjalan(kalimat: &str) -> bool {
+    let k = kalimat.to_lowercase();
+    k.contains("teruskan")
+        || k.contains("akan ditinjau")
+        || k.find("sedang")
+            .is_some_and(|i| ["tinjau", "proses"].iter().any(|t| k[i..].contains(t)))
+}
+
 fn entri(
     teks: &str,
     lingkup: &[&str],
@@ -387,16 +396,19 @@ fn entri(
         {
             (TidakJelas, teks.trim())
         }
+        // Proses yang menyangkut uang bisa berarti sudah disetujui; tanyakan.
+        None if lingkup.iter().any(|k| {
+            berjalan(k)
+                && ["pencairan", "dana", "pengembalian"]
+                    .iter()
+                    .any(|u| kata(k).iter().any(|k| k == u))
+        }) =>
+        {
+            (TidakJelas, teks.trim())
+        }
         None => lingkup
             .iter()
-            // Hanya yang masih berjalan; "telah ditinjau" bisa sudah berputusan.
-            .find(|k| {
-                let k = k.to_lowercase();
-                k.contains("teruskan")
-                    || k.contains("akan ditinjau")
-                    || k.find("sedang")
-                        .is_some_and(|i| ["tinjau", "proses"].iter().any(|t| k[i..].contains(t)))
-            })
+            .find(|k| berjalan(k))
             .map_or((TidakJelas, teks.trim()), |&k| (BukanKeputusan, k)),
     };
     let diputuskan = !matches!(jenis, TidakJelas | BukanKeputusan);

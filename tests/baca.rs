@@ -911,6 +911,19 @@ fn putusan_tidak_baku_tidak_hilang() {
 }
 
 #[test]
+fn proses_pencairan_tidak_dianggap_bukan_keputusan() {
+    let tanpa = std::collections::HashSet::new();
+    for teks in [
+        "Pencairan dana klaim SIM-1001 sedang diproses.",
+        "Dana untuk SIM-1001 akan ditinjau.",
+        "Pengembalian SIM-1001 sedang dalam proses.",
+    ] {
+        let arti = baca_aturan(teks, tgl("2026-12-22"), &tanpa)[0].jenis;
+        assert_eq!(arti, JenisKeputusan::TidakJelas, "{teks}");
+    }
+}
+
+#[test]
 fn sudah_ditinjau_bukan_berarti_masih_berjalan() {
     use JenisKeputusan::{BukanKeputusan, TidakJelas};
     let tanpa = std::collections::HashSet::new();

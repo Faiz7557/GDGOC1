@@ -536,17 +536,9 @@ impl Pelaksana {
                 .any(|(a, _, item)| a.as_deref() == Some(nama) && item == "[]")
         };
         // Surat templat disusun bertahap, supaya satu langkah tidak menahan ruang terlalu lama.
-        let disusun = lama
-            .iter()
-            .filter(|(a, _, item)| a.as_deref() == Some("susun_surat") && item == "[]")
-            .count();
-        let mut sisa = false;
-        if disusun > 0 {
-            let mut c = self.k.db.acquire().await?;
-            let semua = db::kasus::semua(&mut c, self.ruang.id).await?;
-            let siap = semua.iter().filter(|k| k.isi.status == "siap").count();
-            sisa = siap > disusun * alat::MAKS_SURAT;
-        }
+        let mut c = self.k.db.acquire().await?;
+        let sisa = db::jalan::lanjutan_surat(&mut c, self.ruang.id, self.jalan_id).await?;
+        drop(c);
         let nama = [
             "buat_rencana",
             "lihat_petunjuk",
@@ -554,7 +546,7 @@ impl Pelaksana {
             "susun_surat",
         ]
         .into_iter()
-        .find(|n| !sudah(n) || (*n == "susun_surat" && sisa))
+        .find(|n| !sudah(n) || (*n == "susun_surat" && sisa.is_some()))
         .unwrap_or("selesai");
         let (mut tx, milik) = self.buka().await?;
         db::jalan::mode_aturan(&mut tx, self.ruang.id, self.jalan_id).await?;
@@ -577,8 +569,7 @@ impl Pelaksana {
         } else if nama == "susun_surat" {
             alat::HasilAlat {
                 judul: "Menyusun surat".into(),
-                hasil: alat::susun_templat(&mut tx, &self.ruang, disusun * alat::MAKS_SURAT)
-                    .await?,
+                hasil: alat::susun_templat(&mut tx, &self.ruang, sisa).await?,
             }
         } else {
             let argumen = match nama {

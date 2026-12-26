@@ -576,14 +576,20 @@ async fn susun_satu(
 pub(super) async fn susun_templat(
     tx: &mut PgConnection,
     ruang: &Ruang,
-    lewati: usize,
+    sesudah: Option<Uuid>,
 ) -> Result<Value, Galat> {
     // Sekali untuk semua; per kasus terlalu lama di ruang besar.
     kasus::sinkron(tx, ruang).await?;
     let semua = db::kasus::semua(tx, ruang.id).await?;
-    let siap = semua.iter().filter(|k| k.isi.status == "siap");
+    // Menurut id terakhir, bukan jumlah yang dilewati: daftar `siap` bisa berubah antarlangkah.
+    let mut siap: Vec<_> = semua
+        .iter()
+        .filter(|k| k.isi.status == "siap" && sesudah.is_none_or(|s| k.id > s))
+        .collect();
+    siap.sort_by_key(|k| k.id);
+    let sampai = (siap.len() > MAKS_SURAT).then(|| siap[MAKS_SURAT - 1].id.to_string());
     let mut tersusun = Vec::new();
-    for k in siap.skip(lewati).take(MAKS_SURAT) {
+    for k in siap.into_iter().take(MAKS_SURAT) {
         if surat::siapkan_templat(tx, ruang, k).await? {
             tersusun.push(k.id);
         }
@@ -594,7 +600,7 @@ pub(super) async fn susun_templat(
     } else {
         format!("{} surat siap ditinjau: {}.", nomor.len(), deret(&nomor))
     };
-    Ok(json!({ "teks": teks }))
+    Ok(json!({ "teks": teks, "sampai": sampai }))
 }
 
 /// Tanpa izin penjual tidak ada yang terkirim; izinnya sendiri tidak bisa dibuat dari sini.

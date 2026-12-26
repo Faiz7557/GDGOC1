@@ -127,25 +127,59 @@ pub(crate) fn saring(teks: &str) -> Option<Cela> {
         "viral",
         "ancam",
     ];
-    let kata: Vec<String> = kata(teks).collect();
-    let memuat = |akar: &[&str]| kata.iter().any(|k| akar.iter().any(|a| k.contains(a)));
-    let diadukan = kata
+    // Akarnya diuji juga tanpa tanda hubung, supaya "ju-ta" tidak lolos.
+    let mut kata_kata: Vec<String> = kata(teks).collect();
+    kata_kata.extend(kata(&teks.replace('-', "")));
+    let memuat = |akar: &[&str]| kata_kata.iter().any(|k| akar.iter().any(|a| k.contains(a)));
+    // "distribusi" dan "atribut" bukan bilangan.
+    let bilangan = kata_kata.iter().any(|k| {
+        let k = ["distribu", "kontribu", "retribu", "atribut"]
+            .iter()
+            .fold(k.clone(), |k, bukan| k.replace(bukan, " "));
+        BILANGAN.iter().any(|a| k.contains(a))
+    });
+    // "Lapor" biasa itu keberatan; ancaman bila tujuannya pihak luar.
+    let diadukan = teks.split(['.', '!', '?', ';']).any(|kalimat| {
+        let k: Vec<String> = kata(kalimat).collect();
+        let lapor = |k: &String| {
+            ["lapor", "laporkan", "adukan", "sebarkan"]
+                .iter()
+                .any(|a| k.ends_with(a))
+        };
+        k.iter().position(lapor).is_some_and(|i| {
+            let mut sisa = k[i + 1..]
+                .iter()
+                .skip_while(|k| *k != "ke" && *k != "kepada");
+            sisa.next().is_some()
+                && sisa.find(|k| *k != "pihak").is_some_and(|tujuan| {
+                    !["layanan", "platform", "shopee", "penjual", "kami", "tim"]
+                        .contains(&tujuan.as_str())
+                })
+        })
+    }) || kata_kata
         .windows(2)
-        .any(|w| (w[0].ends_with("lapor") || w[0].ends_with("laporkan")) && w[1].starts_with("ke"));
+        .any(|w| (w[0] == "jalur" || w[0] == "langkah") && w[1] == "hukum");
+    // "ju.ta" dan "R.p": tanda baca selain tanda hubung di tengah kata.
+    let huruf: Vec<char> = teks.chars().collect();
+    let terpecah = huruf.windows(3).any(|w| {
+        w[0].is_alphabetic()
+            && w[2].is_alphabetic()
+            && !(w[1].is_alphanumeric() || w[1].is_whitespace() || w[1] == '-')
+    });
     // Daftar putih, supaya huruf kembaran dan karakter tak terlihat tidak bisa menyelinap.
     let asing =
         |c: char| !(c.is_ascii_alphabetic() || c.is_whitespace() || ".,;:?!()'\"/-".contains(c));
     if teks.chars().any(char::is_numeric)
-        || memuat(&BILANGAN)
-        || kata
+        || bilangan
+        || kata_kata
             .iter()
             .any(|k| ["rp", "idr", "jt", "rb"].contains(&k.as_str()))
     {
         Some(Cela::Angka)
-    } else if teks.chars().any(asing) {
+    } else if teks.chars().any(asing) || terpecah {
         Some(Cela::Karakter)
     } else if memuat(&["jamin"])
-        || kata
+        || kata_kata
             .iter()
             // "memastikan" itu memeriksa, bukan menjanjikan.
             .any(|k| k.contains("pasti") && !["memastikan", "pastikan"].contains(&k.as_str()))
@@ -161,7 +195,19 @@ pub(crate) fn saring(teks: &str) -> Option<Cela> {
 /// Nomor pesanan kasus ini sendiri boleh disebut; angka lain, termasuk nomor lain, tidak.
 /// `Some`: sebab penolakan, ditulis untuk penjual.
 fn tolak_narasi(teks: &str, nomor: Option<&str>) -> Option<&'static str> {
-    let sisa = nomor.map_or_else(|| teks.to_string(), |n| teks.replace(n, " "));
+    // Hanya kata yang persis sama: "SIM-1001ABC" bukan nomor kasus ini.
+    let bagian = |c: char| c.is_alphanumeric() || c == '-';
+    let sisa: String = teks
+        .split_inclusive(|c| !bagian(c))
+        .map(|p| {
+            let inti = p.trim_end_matches(|c| !bagian(c)).trim_matches('-');
+            if Some(inti) == nomor {
+                p.replacen(inti, " ", 1)
+            } else {
+                p.to_string()
+            }
+        })
+        .collect();
     if teks.is_empty() || teks.chars().count() > MAKS_NARASI {
         return Some("Isi narasinya, jangan terlalu panjang.");
     }
@@ -718,6 +764,49 @@ mod uji {
             tolak_narasi("Kembalikan 5000.", None),
             Some("Hapus angka dan nominal. Nominal sudah ditulis otomatis.")
         );
+    }
+
+    #[test]
+    fn keberatan_wajar_lolos_dan_ancaman_ditolak() {
+        for teks in [
+            "Kami melaporkan kelebihan potongan pada pesanan ini.",
+            "Kami ingin melaporkan kesalahan potongan.",
+            "Mohon laporkan kembali hasilnya kepada kami.",
+            "Kami sudah melapor ke layanan penjual.",
+            "Paket tertahan di pusat distribusi.",
+            "Kami mohon kontribusi platform.",
+            "Ada selisih pada atribut berat paket.",
+        ] {
+            assert_eq!(saring(teks), None, "{teks}");
+        }
+        for teks in [
+            "Kami akan laporkan ke kementerian.",
+            "Kami laporkan hal ini ke kementerian.",
+            "Kami adukan ke kementerian.",
+            "Kami tempuh jalur hukum.",
+            "Kami sebarkan ke media.",
+        ] {
+            assert_eq!(saring(teks), Some(Cela::Ancaman), "{teks}");
+        }
+    }
+
+    #[test]
+    fn kata_tidak_bisa_dipecah_tanda_baca() {
+        for teks in [
+            "Lima ju.ta.",
+            "Sebesar R.p sekian.",
+            "Kami pas.ti benar.",
+            "ju-ta",
+            "pas-ti",
+        ] {
+            assert!(saring(teks).is_some(), "{teks}");
+        }
+        assert_eq!(saring("Barang-barang kami, mohon ditinjau (segera)."), None);
+        let nomor = Some("SIM-1001");
+        assert_eq!(tolak_narasi("Mohon tinjau SIM-1001.", nomor), None);
+        for teks in ["Mohon tinjau SIM-1001ABC.", "Mohon tinjau XSIM-1001."] {
+            assert!(tolak_narasi(teks, nomor).is_some(), "{teks}");
+        }
     }
 
     #[test]

@@ -318,7 +318,9 @@ pub async fn kiriman(
            SELECT h.id FROM kasus c
            JOIN pesanan p ON p.ruang_id = $1 AND p.id = c.pesanan_id
            JOIN keputusan h ON h.ruang_id = $1 AND h.nomor_pesanan = p.nomor
-           WHERE c.ruang_id = $1 AND c.id = s.kasus_id AND h.dibuat > k.dibuat)
+           JOIN dokumen d ON d.ruang_id = $1 AND d.id = h.dokumen_id
+           -- Waktu dokumennya, supaya koreksi atas balasan lama tidak menjawab kiriman baru.
+           WHERE c.ruang_id = $1 AND c.id = s.kasus_id AND d.dibuat > k.dibuat)
          FROM kiriman k
          JOIN surat s ON s.ruang_id = $1 AND s.id = k.surat_id
          WHERE k.ruang_id = $1 ORDER BY s.versi",

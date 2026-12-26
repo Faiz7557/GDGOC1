@@ -782,6 +782,12 @@ async fn jadikan_terkirim(db: &PgPool, id: &str, batas: &str) {
 }
 
 async fn balas(db: &PgPool, nomor: &str, jenis: &str, tanggal: &str) {
+    // Balasan platform itu dokumen yang dicatat sesudah kiriman (R45).
+    jalankan(
+        db,
+        "UPDATE dokumen SET dibuat = clock_timestamp() WHERE tanggal = '2026-12-08'",
+    )
+    .await;
     jalankan(
         db,
         &format!(

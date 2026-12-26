@@ -242,6 +242,24 @@ pub async fn percobaan_selidik(tx: &mut PgConnection, ruang_id: Uuid) -> sqlx::R
     .await
 }
 
+/// Kasus terakhir yang disusun langkah templat terbaru, bila masih ada sisanya.
+pub async fn lanjutan_surat(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    jalan_id: Uuid,
+) -> Result<Option<Uuid>, Galat> {
+    let id: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT hasil->>'sampai' FROM langkah
+         WHERE ruang_id = $1 AND jalan_id = $2 AND alat = 'susun_surat' AND item = '[]'
+         ORDER BY nomor DESC LIMIT 1",
+    )
+    .bind(ruang_id)
+    .bind(jalan_id)
+    .fetch_optional(tx)
+    .await?;
+    Ok(id.flatten().and_then(|t| Uuid::parse_str(&t).ok()))
+}
+
 pub async fn sudah_lihat_petunjuk(
     tx: &mut PgConnection,
     ruang_id: Uuid,
