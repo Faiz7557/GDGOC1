@@ -3,7 +3,7 @@
 
 use super::{
     Alat,
-    baca::{Entri, periksa_entri},
+    baca::{Entri, baca_aturan, diputuskan, periksa_entri},
     bersih,
 };
 use crate::{
@@ -13,6 +13,7 @@ use crate::{
     galat::Galat,
     kasus::{self, Pelaku},
     rute::{kasus::tanggal, ruang::Ruang},
+    samar::samar,
     surat::{self, Cela, Penulis},
 };
 use serde_json::{Value, json};
@@ -92,7 +93,8 @@ pub const DAFTAR: &[Alat] = &[
     },
     Alat {
         nama: "tafsirkan_pesan",
-        keterangan: "Catat arti pesan yang keputusannya masih tidak_jelas.",
+        keterangan: "Catat arti pesan yang keputusannya masih tidak_jelas. Ditolak bila hanya \
+                     penjual yang boleh memutuskan.",
         parameter: || {
             objek(json!({
                 "keputusan_id": teks_skema(),
@@ -134,7 +136,7 @@ pub const DAFTAR: &[Alat] = &[
 
 /// Teks dari luar: dipotong dan dibungkus tanda kutip sebelum dilihat AI.
 fn kutip(teks: &str) -> String {
-    let isi: String = teks
+    let isi: String = samar(teks)
         .chars()
         .map(|c| match c {
             '"' => '\'',
@@ -726,6 +728,12 @@ async fn tafsirkan(tx: &mut PgConnection, ruang: &Ruang, a: &Value) -> Result<Va
             "Hanya pesan yang belum jelas dan belum dikoreksi penjual yang bisa ditafsirkan.",
         ));
     }
+    // R60: pola kata tegas tetapi tersimpan tidak_jelas berarti pembaca AI berbeda pendapat,
+    // dan itu hanya boleh diputus penjual.
+    let dikenal = db::kasus::nomor_ruang(tx, ruang.id).await?;
+    let beda_pendapat = baca_aturan(&lama.teks, lama.tanggal, &dikenal)
+        .iter()
+        .any(|e| e.nomor_pesanan.as_deref() == Some(&lama.nomor_pesanan) && diputuskan(e.jenis));
     let entri = periksa_entri(
         &lama.teks,
         lama.tanggal,
@@ -746,7 +754,7 @@ async fn tafsirkan(tx: &mut PgConnection, ruang: &Ruang, a: &Value) -> Result<Va
             JenisKeputusan::BukanKeputusan | JenisKeputusan::MintaBukti
         ) && db::jalan::ada_persetujuan(tx, ruang.id, &lama.nomor_pesanan, lama.tanggal).await?;
     // Selain ditolak, pemeriksa hanya boleh membetulkan arti memihak tanpa pokok (R52).
-    if entri.jenis == JenisKeputusan::TidakJelas || menghidupkan {
+    if entri.jenis == JenisKeputusan::TidakJelas || menghidupkan || beda_pendapat {
         return Ok(galat(
             "bertentangan_dengan_pesan",
             "Arti itu tidak didukung kalimat pesannya. Minta bukti ke penjual.",

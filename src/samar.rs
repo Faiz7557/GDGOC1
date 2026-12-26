@@ -1,7 +1,86 @@
 //! Menutup telepon dan email sebelum teks disimpan atau dikirim ke AI (TRD 12).
 
 pub fn samar(teks: &str) -> String {
-    telepon(&email(teks))
+    nomor_pribadi(&telepon(&email(teks)))
+}
+
+/// NIK dan nomor rekening. Keduanya cuma deretan angka, sama seperti nomor pesanan, jadi
+/// dikenali dari label di depannya; NIK tanpa label hanya bila teksnya tidak bicara pesanan.
+// ponytail: rekening tanpa kata "rekening" atau nama bank di depannya lolos.
+fn nomor_pribadi(teks: &str) -> String {
+    let b = teks.as_bytes();
+    let angka = |i: usize| b.get(i).is_some_and(u8::is_ascii_digit);
+    let kecil = teks.to_ascii_lowercase();
+    let soal_pesanan = ["pesanan", "order", "resi", "invoice"]
+        .iter()
+        .any(|k| kecil.contains(k));
+    let (mut hasil, mut salin, mut i) = (String::new(), 0, 0);
+    while i < b.len() {
+        if !angka(i) || teks[..i].ends_with(|c: char| c.is_alphanumeric() || c == '-') {
+            i += 1;
+            continue;
+        }
+        // Kelompok angka yang dipisah spasi, titik, atau tanda hubung dihitung satu nomor.
+        let (mut ujung, mut digit) = (i, String::new());
+        loop {
+            while angka(ujung) {
+                digit.push(char::from(b[ujung]));
+                ujung += 1;
+            }
+            let pisah = matches!(b.get(ujung), Some(b' ' | b'-' | b'.'));
+            if !pisah || !(ujung + 1..ujung + 4).all(angka) {
+                break;
+            }
+            ujung += 1;
+        }
+        let ganti = (!teks[ujung..].starts_with(char::is_alphanumeric))
+            .then(|| label(&teks[..i], &digit, soal_pesanan))
+            .flatten();
+        if let Some(ganti) = ganti {
+            hasil.push_str(&teks[salin..i]);
+            hasil.push_str(ganti);
+            salin = ujung;
+        }
+        i = ujung.max(i + 1);
+    }
+    hasil + &teks[salin..]
+}
+
+fn label(depan: &str, digit: &str, soal_pesanan: bool) -> Option<&'static str> {
+    // Hanya ujungnya, supaya teks panjang tetap diproses linear.
+    let mut awal = depan.len().saturating_sub(40);
+    while !depan.is_char_boundary(awal) {
+        awal += 1;
+    }
+    let dekat: Vec<String> = depan[awal..]
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|k| !k.is_empty())
+        .rev()
+        .take(4)
+        .map(str::to_lowercase)
+        .collect();
+    let ada = |cari: &[&str]| dekat.iter().any(|k| cari.contains(&k.as_str()));
+    if ada(&["rp", "pesanan", "order", "resi", "invoice"]) {
+        return None;
+    }
+    let nik = digit.len() == 16 && (ada(&["nik", "ktp"]) || !soal_pesanan && pola_nik(digit));
+    if nik {
+        return Some("[nik]");
+    }
+    let bank = [
+        "rekening", "rek", "norek", "bca", "bni", "bri", "mandiri", "bsi", "cimb", "btn",
+        "permata", "danamon",
+    ];
+    ((8..=18).contains(&digit.len()) && ada(&bank)).then_some("[rekening]")
+}
+
+/// Kode provinsi 11-96, lalu tanggal lahir DDMMYY di digit 7-12 (perempuan: DD + 40).
+fn pola_nik(digit: &str) -> bool {
+    let dua = |i: usize| digit[i..i + 2].parse::<u8>().unwrap_or(0);
+    let hari = dua(6);
+    (11..=96).contains(&dua(0))
+        && ((1..=31).contains(&hari) || (41..=71).contains(&hari))
+        && (1..=12).contains(&dua(8))
 }
 
 fn email(teks: &str) -> String {
@@ -37,8 +116,7 @@ fn awal_telepon(b: &[u8]) -> bool {
     let area = b.iter().take_while(|c| c.is_ascii_digit()).count();
     let rumah = b.first() == Some(&b'0')
         && matches!(b.get(1), Some(b'2'..=b'7'))
-        && (3..=4).contains(&area)
-        && pemisah(&b[area..]) > 0;
+        && ((3..=4).contains(&area) && pemisah(&b[area..]) > 0 || (9..=12).contains(&area));
     seluler || rumah
 }
 

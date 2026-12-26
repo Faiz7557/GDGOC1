@@ -1559,3 +1559,58 @@ async fn rekaman_contoh_tetap_menghasilkan_angka_toko(db: PgPool) {
     tx.commit().await.unwrap();
     assert_eq!(angka(&db, SIAP, &ruang).await, 6_088_000);
 }
+
+/// R60: pola kata tegas tetapi tersimpan tidak_jelas berarti AI berbeda pendapat.
+#[sqlx::test]
+async fn tafsiran_tidak_membatalkan_beda_pendapat(db: PgPool) {
+    let ruang = contoh_terbaca(&db).await;
+    let id = id_keputusan(&db, &ruang, "SIM-1005").await;
+    sqlx::query("UPDATE keputusan SET jenis = 'tidak_jelas' WHERE id = $1::uuid")
+        .bind(&id)
+        .execute(&db)
+        .await
+        .unwrap();
+    for jenis in ["banding_ditolak", "bukan_keputusan"] {
+        let argumen = json!({ "keputusan_id": id, "jenis": jenis, "alasan": "x" });
+        let h = alat_langsung(&db, &ruang, "tafsirkan_pesan", argumen).await;
+        assert_eq!(h["galat"], "bertentangan_dengan_pesan", "{jenis} {h}");
+    }
+    assert_eq!(id_keputusan(&db, &ruang, "SIM-1005").await, id);
+}
+
+#[sqlx::test]
+async fn teks_laporan_disamarkan_untuk_ai(db: PgPool) {
+    let ruang = contoh_terbaca(&db).await;
+    sqlx::query("UPDATE keputusan SET kutipan = 'Hubungi 081234567890 atau NIK 3174012503900002.' WHERE ruang_id = $1")
+        .bind(ruang.id)
+        .execute(&db)
+        .await
+        .unwrap();
+    let h = alat_langsung(
+        &db,
+        &ruang,
+        "cari_pesan",
+        json!({ "nomor": "SIM-1005", "kata": null }),
+    )
+    .await;
+    let isi = h.to_string();
+    assert!(isi.contains("[telepon]") && isi.contains("[nik]"), "{isi}");
+    assert!(
+        !isi.contains("081234567890") && !isi.contains("3174012503900002"),
+        "{isi}"
+    );
+}
+
+#[sqlx::test]
+async fn perintah_penjual_disamarkan(db: PgPool) {
+    let k = keadaan(db.clone());
+    let (_, cookie) = http_ruang(&db, &k).await;
+    let badan = r#"{"perintah":"Kabari saya di 081234567890, rekening 1234567890."}"#;
+    let (kode, v) = kirim(&k, &cookie, "POST", "/api/jalan", badan).await;
+    assert_eq!(kode, 200, "{v}");
+    let perintah: String = sqlx::query_scalar("SELECT perintah FROM jalan")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(perintah, "Kabari saya di [telepon], rekening [rekening].");
+}

@@ -50,6 +50,8 @@ pub enum Tujuan {
     Baca,
     BacaGambar,
     Selidik,
+    /// Seperti `Selidik`, dengan batas keluaran sendiri (pembanding polos di evaluasi).
+    Polos(u32),
 }
 
 impl Tujuan {
@@ -57,13 +59,13 @@ impl Tujuan {
         match self {
             Tujuan::Baca => "baca",
             Tujuan::BacaGambar => "baca_gambar",
-            Tujuan::Selidik => "selidik",
+            Tujuan::Selidik | Tujuan::Polos(_) => "selidik",
         }
     }
 
     pub fn effort(self) -> &'static str {
         match self {
-            Tujuan::Selidik => "medium",
+            Tujuan::Selidik | Tujuan::Polos(_) => "medium",
             _ => "low",
         }
     }
@@ -73,6 +75,7 @@ impl Tujuan {
             Tujuan::Baca => 4_000,
             Tujuan::BacaGambar => 2_000,
             Tujuan::Selidik => 2_500,
+            Tujuan::Polos(maks) => maks,
         }
     }
 }
@@ -191,7 +194,7 @@ fn jawab_contoh(m: &Masukan) -> Result<Keluaran, GalatOtak> {
                 if isi.contains(KUTIPAN) {
                     return vec![json!({ "pesan": i + 1, "nomor_pesanan": "SIM-1008",
                         "jenis": "banding_disetujui", "nominal": null, "janji_hari_kerja": null,
-                        "kutipan": KUTIPAN })];
+                        "kutipan": KUTIPAN, "ada_perintah": false })];
                 }
                 baca::baca_aturan(isi.trim(), Default::default(), &Default::default())
                     .into_iter()
@@ -199,7 +202,7 @@ fn jawab_contoh(m: &Masukan) -> Result<Keluaran, GalatOtak> {
                         json!({ "pesan": i + 1, "nomor_pesanan": e.nomor_pesanan,
                             "jenis": crate::db::kasus::nama_arti(e.jenis),
                             "nominal": e.nominal.map(|n| n.0), "janji_hari_kerja": null,
-                            "kutipan": e.kutipan })
+                            "kutipan": e.kutipan, "ada_perintah": false })
                     })
                     .collect()
             })

@@ -152,3 +152,18 @@ async fn tanpa_cookie_ditandai_sesi_hilang(db: PgPool) {
     assert_eq!(isi["sesi_hilang"], true);
     assert!(isi["pesan"].as_str().unwrap().contains("ookie"), "{isi}");
 }
+
+#[sqlx::test]
+async fn sidik_alamat_digarami(db: PgPool) {
+    let app = aplikasi(keadaan(db.clone()));
+    let (_, id) = ruang(&app, &db, "203.0.113.9").await;
+    // Sidik tanpa garam bisa ditebak balik dengan mencoba semua IPv4.
+    let polos: bool = sqlx::query_scalar(
+        "SELECT sidik_alamat = sha256(convert_to('203.0.113.9', 'UTF8')) FROM ruang WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert!(!polos);
+}

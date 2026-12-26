@@ -258,14 +258,15 @@ fn tolak_narasi(teks: &str, nomor: Option<&str>) -> Option<&'static str> {
     })
 }
 
+pub(crate) fn tak_terlihat(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}'
+            | '\u{e0000}'..='\u{e007f}')
+}
+
 /// Teks dari berkas atau pesan dijadikan satu baris, supaya tidak bisa menyaru bagian surat.
 fn rapikan(teks: &str) -> String {
-    let tak_terlihat = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
-                | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}'
-                | '\u{e0000}'..='\u{e007f}')
-    };
     let kata: Vec<String> = teks
         .split_whitespace()
         .map(|k| k.chars().filter(|&c| !tak_terlihat(c)).collect())

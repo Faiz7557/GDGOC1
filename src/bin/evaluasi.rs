@@ -517,7 +517,7 @@ fn galat(e: Galat) -> Box<dyn Error> {
 
 fn masukan_polos(isi: &Value) -> Masukan {
     Masukan {
-        tujuan: Tujuan::Selidik,
+        tujuan: Tujuan::Polos(8_000),
         instruksi: INSTRUKSI_POLOS,
         item: vec![pesan_pengguna(&isi.to_string())],
         alat: &[],

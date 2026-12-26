@@ -23,6 +23,9 @@ for (const [status, tampil, periksa] of [
 ] as const) {
   test(`mode AI tanpa kasus, jalan ${status}`, async ({ page }) => {
     await tiru(page, { jalan_periksa: { id: 'j', status } })
+    // Halaman juga membaca jalannya; tanpa tiruan, server asli menjawab "cookie hilang".
+    await page.route('**/api/jalan/j', (r) => r.fulfill({ json: { id: 'j', status, rencana: [], langkah: [] } }))
+    await page.route('**/api/jalan/j/lanjut', () => {})
     await page.goto('/')
     await expect(page.getByText(tampil)).toBeVisible()
     await expect(page.getByText(tidakAda)).toHaveCount(status === 'selesai' ? 1 : 0)

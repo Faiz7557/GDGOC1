@@ -7,6 +7,7 @@ use crate::{
     db,
     galat::Galat,
     rute::ruang::Ruang,
+    samar::samar,
 };
 use axum::{
     Json,
@@ -36,7 +37,8 @@ fn perintah(badan: &[u8]) -> Result<String, Galat> {
     let v: Value = serde_json::from_slice(badan).map_err(|_| Galat::MasukanSalah)?;
     let teks = match &v["perintah"] {
         Value::Null if v.is_object() => String::new(),
-        Value::String(t) => bersih_teks(t),
+        // Perintah ikut dikirim ke AI.
+        Value::String(t) => samar(&bersih_teks(t)),
         _ => return Err(Galat::MasukanSalah),
     };
     if teks.chars().count() > MAKS_PERINTAH {

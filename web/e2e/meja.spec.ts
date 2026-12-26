@@ -26,7 +26,9 @@ async function tabKe(nama: string | RegExp) {
 
 test('toko contoh menampilkan angka utama', async () => {
   await page.goto('/')
-  await expect(page.getByText('Google boleh memakainya untuk memperbaiki produknya.')).toBeVisible()
+  await expect(page.getByText('Jangan tempel data pribadi pembeli.')).toBeVisible()
+  // Server uji berjalan tanpa AI, jadi tidak ada yang dibaca Gemini.
+  await expect(page.locator('main')).not.toContainText('Gemini')
   await tombolContoh().click()
   await expect(total()).toHaveText('Rp6.059.500')
   await expect(page.getByText('Potongan sah (4)')).toBeVisible()

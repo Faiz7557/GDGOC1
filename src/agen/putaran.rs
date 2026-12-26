@@ -30,7 +30,8 @@ Cara kerja, biasanya enam sampai sembilan panggilan:
 2. Panggil lihat_petunjuk. Hasilnya sudah memuat status, yang kurang, jumlah pesan, dan kutipan
    bukti tiap kasus.
 3. Periksa kasus berkelompok: satu periksa_kasus memuat sampai 6 kasus_id. Jangan satu-satu.
-4. Gali hanya yang ragu: tafsirkan_pesan untuk bukti yang artinya tidak_jelas. Pakai
+4. Gali hanya yang ragu: tafsirkan_pesan untuk bukti yang artinya tidak_jelas. Bila ditolak,
+   hanya penjual yang boleh memutuskan: jangan diulang, pakai minta_bukti. Pakai
    lihat_pesanan atau cari_pesan hanya bila keterangan lihat_petunjuk belum cukup. Kasus tanpa
    pesan jangan dicari pesannya.
 5. Minta bukti berkelompok: satu minta_bukti memuat sampai 6 kasus ditahan.

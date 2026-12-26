@@ -179,9 +179,14 @@ fn alamat<'a>(k: &Keadaan, header: &'a HeaderMap) -> &'a str {
 /// R62: unggahan per sidik alamat IP per 24 jam.
 const BATAS_UNGGAH: i64 = 30 * 1024 * 1024;
 
-// Yang disimpan hanya sidiknya, bukan alamat IP.
+// Yang disimpan hanya sidiknya, bukan alamat IP. Digarami rahasia server, karena sidik IPv4
+// polos bisa ditebak balik.
 fn sidik_alamat(k: &Keadaan, header: &HeaderMap) -> [u8; 32] {
-    Sha256::digest(alamat(k, header)).into()
+    Sha256::new()
+        .chain_update(&k.cron_secret)
+        .chain_update(alamat(k, header))
+        .finalize()
+        .into()
 }
 
 /// Menghitung byte yang benar-benar diterima, bukan `content-length` kiriman klien.

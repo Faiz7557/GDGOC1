@@ -197,3 +197,14 @@ test('tanggal kirim yang ditolak dijelaskan sebabnya', async ({ page }) => {
   await tombol(page, 'Tandai terkirim').click()
   await expect(page.getByRole('alert')).toContainText('tidak boleh sebelum surat ini disusun')
 })
+
+for (const modeAi of [true, false]) {
+  test(`kotak tempel di layar kasus, mode AI ${modeAi}: pemberitahuan privasi`, async ({ page }) => {
+    await buka(page, { kasus: () => tanya('tempel_pesan'), ringkasan: () => ringkasan({ mode_ai: modeAi }) })
+    const region = page.getByRole('region', { name: 'Pertanyaan' })
+    await expect(region).toContainText('Jangan tempel data pribadi pembeli.')
+    await expect(region.getByText('Semua pesan, gambar, dan rincian pesanan yang diperiksa dibaca Gemini')).toHaveCount(
+      modeAi ? 1 : 0,
+    )
+  })
+}

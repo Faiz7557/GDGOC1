@@ -67,7 +67,11 @@ export function Pertanyaan({ k, hariIni, modeAi, sibuk, kerja, peringatan, tutup
       case 'tempel_pesan':
         return (
           <form onSubmit={kirimPesan}>
-            <p className="bantu">Jangan tempel data pribadi pembeli.</p>
+            <p className="bantu">
+              {modeAi &&
+                'Semua pesan, gambar, dan rincian pesanan yang diperiksa dibaca Gemini dari Google, paket gratis. Google boleh memakainya untuk memperbaiki produknya. '}
+              Jangan tempel data pribadi pembeli.
+            </p>
             <label>
               Tanggal pesan
               <input name="tanggal" type="date" required max={hariIni} defaultValue={hariIni} />
