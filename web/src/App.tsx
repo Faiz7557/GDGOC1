@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, GalatApi } from './api'
+import { Data } from './halaman/Data'
 import { MejaKerja } from './halaman/MejaKerja'
 import { MEREK } from './merek'
 import type { Ringkasan } from './tipe'
@@ -12,11 +13,11 @@ export function App() {
   const [data, setData] = useState<Ringkasan | null>(null)
   const [galat, setGalat] = useState<GalatApi | null>(null)
   const [sibuk, setSibuk] = useState(false)
-  const [sendiri, setSendiri] = useState(false)
+  const [hash, setHash] = useState(location.hash)
   const pindahFokus = useRef(false)
 
   const dihapus = galat?.kode === 'ruang_dihapus'
-  const meja = data && (data.mode !== 'kosong' || sendiri)
+  const meja = data && data.mode !== 'kosong'
 
   function gagal(g: GalatApi) {
     setGalat(g)
@@ -25,13 +26,19 @@ export function App() {
 
   useEffect(() => {
     awal.then(setData, gagal)
+    const pindah = () => {
+      pindahFokus.current = true
+      setHash(location.hash)
+    }
+    addEventListener('hashchange', pindah)
+    return () => removeEventListener('hashchange', pindah)
   }, [])
 
   useEffect(() => {
     if (!pindahFokus.current) return
     pindahFokus.current = false
     document.querySelector('h1')?.focus()
-  }, [data, sendiri])
+  }, [data, hash])
 
   async function jalankan(kerja: () => Promise<void>) {
     if (sibuk) return
@@ -51,14 +58,14 @@ export function App() {
       if (!data) await muat()
       await api('POST', '/ruang/contoh')
       pindahFokus.current = true
+      location.hash = ''
       setData(await muat())
     })
 
   const pakaiSendiri = () =>
     jalankan(async () => {
       if (!data) setData(await muat())
-      pindahFokus.current = true
-      setSendiri(true)
+      location.hash = 'data'
     })
 
   const hapus = () =>
@@ -66,7 +73,6 @@ export function App() {
       await api('DELETE', '/ruang')
       // Dikosongkan dulu: bila GET berikutnya gagal, data yang sudah dihapus tidak boleh tetap tampil.
       setData(null)
-      setSendiri(false)
       const baru = await muat()
       pindahFokus.current = true
       setData(baru)
@@ -80,6 +86,9 @@ export function App() {
       </button>
     </p>
   )
+
+  if (data && hash === '#data')
+    return <Data data={data} muatUlang={async () => setData(await muat())} gagal={gagal} />
 
   if (meja)
     return (

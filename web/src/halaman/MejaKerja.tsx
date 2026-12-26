@@ -38,6 +38,9 @@ export function MejaKerja({ data, sibuk, ulang, hapus }: Props) {
           {contoh ? 'Toko contoh' : 'Datamu'}, {tulisTanggal(data.hari_ini)}
           {!data.mode_ai && <span className="tanda">Mode tanpa AI</span>}
         </p>
+        <nav>
+          <a href="#data">Data</a>
+        </nav>
         <details className="menu" ref={menu} onKeyDown={(e) => e.key === 'Escape' && tutupMenu()}>
           <summary>Menu</summary>
           <div>
@@ -84,7 +87,9 @@ export function MejaKerja({ data, sibuk, ulang, hapus }: Props) {
         </dl>
 
         {!data.jumlah_pesanan && !kasus.length && (
-          <p className="kosong">Belum ada laporan. Halaman unggah belum tersedia di versi ini.</p>
+          <p className="kosong">
+            Belum ada laporan. <a href="#data">Unggah laporan di halaman Data.</a>
+          </p>
         )}
         {belumDiperiksa && (
           <div className="kosong">

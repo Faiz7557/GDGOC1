@@ -33,3 +33,34 @@ export type Ringkasan = {
   mode_ai: boolean
   hari_ini: string
 }
+
+export type Laporan = {
+  id: string
+  jenis: 'penghasilan' | 'pesanan'
+  nama: string
+  dari: string | null
+  sampai: string | null
+  pesanan: number
+  dilewati: number
+  peringatan: { pesan: string; sheet: string | null; baris: number | null }[]
+}
+
+export type Keputusan = {
+  id: string
+  nomor_pesanan: string
+  jenis: string
+  nominal: number | null
+  dibaca_oleh: string
+}
+
+export type Pesan = {
+  id: string
+  asal: string
+  teks: string
+  tanggal: string
+  dibenarkan: boolean
+  dibaca: boolean
+  keputusan: Keputusan[]
+}
+
+export type IsiData = { laporan: Laporan[]; pesan: Pesan[] }
