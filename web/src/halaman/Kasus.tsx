@@ -5,6 +5,7 @@ import { Bukti } from '../bagian/Bukti'
 import { KETERANGAN, tulisTanggal } from '../bagian/DaftarKasus'
 import { Pertanyaan } from '../bagian/Pertanyaan'
 import { Rupiah } from '../bagian/Rupiah'
+import { Simulasi } from '../bagian/Simulasi'
 import { Status } from '../bagian/Status'
 import { Surat, type Kabar } from '../bagian/Surat'
 import { MEREK } from '../merek'
@@ -62,6 +63,12 @@ export function Kasus({ id, data, muatUlang, gagal }: Props) {
   useEffect(() => {
     if (sorot) document.querySelector<HTMLElement>('.bukti [aria-current]')?.focus()
   }, [sorot])
+
+  // Balasan platform bisa datang lewat tombol di bawah, sedangkan pertanyaannya muncul di atas.
+  const balasan = k?.status !== 'ditahan' ? k?.pertanyaan?.keputusan_id : undefined
+  useEffect(() => {
+    if (balasan) document.querySelector('.tanya')!.scrollIntoView({ block: 'center' })
+  }, [balasan])
 
   async function kerja(aksi: () => Promise<Kabar>) {
     if (berjalan.current) return
@@ -159,7 +166,9 @@ export function Kasus({ id, data, muatUlang, gagal }: Props) {
 
   const aksi = { sibuk, kerja }
   const jangan = () => tanyaAlasan('tutup')
-  const tanya = k?.status === 'ditahan' && k.pertanyaan
+  // Kasus terkirim juga bisa bertanya (arti balasan), tanpa menyembunyikan suratnya.
+  const tanya = k?.pertanyaan
+  const gantiSurat = k?.status === 'ditahan' && tanya
   const terpakai = k?.status === 'siap' && !!k.surat?.kiriman
   const galatDiBawah = k?.status === 'siap' && !!k.surat && !terpakai
 
@@ -246,6 +255,16 @@ export function Kasus({ id, data, muatUlang, gagal }: Props) {
                 Buat surat lanjutan
               </button>
             )}
+            {(k.status === 'tanpa_jawaban' || k.status === 'ditolak_platform') && (
+              <div className="sengketa">
+                <a className="tombol-unduh" href={`/api/kasus/${id}/berkas-sengketa`} download>
+                  Unduh berkas sengketa
+                </a>
+                <p className="bantu">
+                  Aplikasi tidak mengirim apa pun ke Kemendag. Berkas ini bukan nasihat hukum.
+                </p>
+              </div>
+            )}
             {k.status === 'ditolak_platform' && (
               <button
                 type="button"
@@ -271,7 +290,7 @@ export function Kasus({ id, data, muatUlang, gagal }: Props) {
                     {...aksi}
                   />
                 )}
-                {!tanya && k.surat && (
+                {!gantiSurat && k.surat && (
                   <Surat
                     key={k.surat.id}
                     k={k}
@@ -307,6 +326,7 @@ export function Kasus({ id, data, muatUlang, gagal }: Props) {
                 Buka lagi
               </button>
             )}
+            {data.mode === 'contoh' && <Simulasi k={k} {...aksi} />}
           </>
         )}
       </main>

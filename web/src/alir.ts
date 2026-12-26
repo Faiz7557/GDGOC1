@@ -21,6 +21,7 @@ export async function alir(
   jalanId: string,
   saatEvent: (nama: string, data: any) => void,
   sinyal?: AbortSignal,
+  saatSambung?: () => void,
 ): Promise<HasilAlir> {
   let gagal = 0
   while (!sinyal?.aborted) {
@@ -48,6 +49,7 @@ export async function alir(
             const nama = /^event: ?(.*)$/m.exec(b)?.[1]
             if (!nama) continue
             const data = JSON.parse(/^data: ?(.*)$/m.exec(b)![1])
+            if (gagal) saatSambung?.()
             gagal = 0
             saatEvent(nama, data)
             if (nama === 'selesai' || nama === 'galat') return nama

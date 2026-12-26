@@ -97,7 +97,15 @@ export function App() {
     return (
       <>
         {peringatan}
-        <MejaKerja data={data} sibuk={sibuk} ulang={isiContoh} hapus={hapus} />
+        <MejaKerja
+          data={data}
+          sibuk={sibuk}
+          ulang={isiContoh}
+          hapus={hapus}
+          jalankan={jalankan}
+          muatUlang={muatUlang}
+          gagal={gagal}
+        />
       </>
     )
 

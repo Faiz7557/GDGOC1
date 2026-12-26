@@ -82,6 +82,7 @@ export function Pertanyaan({ k, hariIni, modeAi, sibuk, kerja, peringatan, tutup
           </form>
         )
       case 'pilih_arti':
+      case 'pilih_arti_balasan':
         return (
           <div className="tombol">
             {[
@@ -99,6 +100,12 @@ export function Pertanyaan({ k, hariIni, modeAi, sibuk, kerja, peringatan, tutup
               </button>
             ))}
           </div>
+        )
+      case 'pilih_kasus':
+        return (
+          <button type="button" aria-disabled={sibuk} onClick={() => jawab({ balasan_ini: true })}>
+            Untuk tagihan ini
+          </button>
         )
       case 'isi_angka': {
         const id = p.keputusan_id ?? disetujui?.keputusan_id

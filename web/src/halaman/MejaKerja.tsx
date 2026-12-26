@@ -1,12 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
 import { DaftarKasus, tulisTanggal } from '../bagian/DaftarKasus'
+import { JejakAgen } from '../bagian/JejakAgen'
 import { Rupiah } from '../bagian/Rupiah'
+import { Simulasi } from '../bagian/Simulasi'
+import type { GalatApi } from '../api'
 import { MEREK } from '../merek'
 import type { Ringkasan } from '../tipe'
 
-type Props = { data: Ringkasan; sibuk: boolean; ulang: () => void; hapus: () => void }
+type Props = {
+  data: Ringkasan
+  sibuk: boolean
+  ulang: () => void
+  hapus: () => void
+  jalankan: (kerja: () => Promise<void>) => void
+  muatUlang: () => Promise<void>
+  gagal: (g: GalatApi) => void
+}
 
-export function MejaKerja({ data, sibuk, ulang, hapus }: Props) {
+export function MejaKerja({ data, sibuk, ulang, hapus, jalankan, muatUlang, gagal }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const menu = useRef<HTMLDetailsElement>(null)
   const [pesan, setPesan] = useState('')
@@ -59,8 +70,8 @@ export function MejaKerja({ data, sibuk, ulang, hapus }: Props) {
         </details>
       </header>
 
-      <main>
-        <p role="status">{sibuk && 'Memproses…'}</p>
+      <main className="meja">
+        <p role="status">{sibuk ? 'Memproses…' : pesan}</p>
         <h1 tabIndex={-1}>
           <span>Bisa ditagih sekarang</span>
           <span className="total" data-testid="bisa-ditagih">
@@ -86,26 +97,44 @@ export function MejaKerja({ data, sibuk, ulang, hapus }: Props) {
           </div>
         </dl>
 
-        {!data.jumlah_pesanan && !kasus.length && (
-          <p className="kosong">
-            Belum ada laporan. <a href="#data">Unggah laporan di halaman Data.</a>
-          </p>
-        )}
-        {belumDiperiksa && (
-          <div className="kosong">
-            <p>{data.jumlah_pesanan} pesanan sudah masuk, belum diperiksa.</p>
-            <p>Langkah berikutnya: periksa laporan supaya potongan yang salah muncul di sini.</p>
-            {/* Pengikat aliran langkah agen belum ada (tugas 15). */}
-            <button type="button" className="utama" onClick={() => setPesan('Pemeriksaan AI belum tersedia di versi ini.')}>
-              Periksa laporan
-            </button>
-            <p role="status">{pesan}</p>
-          </div>
-        )}
-        {diperiksa && <p className="kosong">Sedang diperiksa. {data.jumlah_pesanan} pesanan sudah masuk.</p>}
-        {tidakAda && <p className="kosong">Tidak ada yang perlu ditagih dari {data.jumlah_pesanan} pesanan.</p>}
+        <div className="kolom">
+          <JejakAgen
+            data={data}
+            tampil={data.jumlah_pesanan > 0 && (kasus.length > 0 || belumDiperiksa)}
+            utama={belumDiperiksa}
+            muatUlang={muatUlang}
+            gagal={gagal}
+          />
+          <div>
+            {!data.jumlah_pesanan && !kasus.length && (
+              <p className="kosong">
+                Belum ada laporan. <a href="#data">Unggah laporan di halaman Data.</a>
+              </p>
+            )}
+            {belumDiperiksa && (
+              <div className="kosong">
+                <p>{data.jumlah_pesanan} pesanan sudah masuk, belum diperiksa.</p>
+                <p>Langkah berikutnya: periksa laporan supaya potongan yang salah muncul di sini.</p>
+              </div>
+            )}
+            {diperiksa && <p className="kosong">Sedang diperiksa. {data.jumlah_pesanan} pesanan sudah masuk.</p>}
+            {tidakAda && <p className="kosong">Tidak ada yang perlu ditagih dari {data.jumlah_pesanan} pesanan.</p>}
 
-        <DaftarKasus kasus={kasus} hariIni={data.hari_ini} />
+            <DaftarKasus kasus={kasus} hariIni={data.hari_ini} />
+            {contoh && (
+              <Simulasi
+                sibuk={sibuk}
+                kerja={(aksi) =>
+                  jalankan(async () => {
+                    const kabar = await aksi()
+                    await muatUlang()
+                    setPesan(typeof kabar === 'string' ? kabar : '')
+                  })
+                }
+              />
+            )}
+          </div>
+        </div>
       </main>
 
       <dialog ref={dialog} aria-labelledby="judul-hapus" onClose={tutupMenu}>
