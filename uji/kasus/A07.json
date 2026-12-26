@@ -1,0 +1,119 @@
+{
+  "id": "A07",
+  "hari_ini": "2026-11-12",
+  "judul": "Pesanan batal tetap kena biaya",
+  "laporan": [
+    {
+      "dari": "2026-10-01",
+      "sampai": "2026-11-11",
+      "baris": [
+        {
+          "nomor": "UJI-A07-5",
+          "dibuat": "2026-10-02",
+          "dana": "2026-10-07",
+          "kolom": {
+            "Harga Produk": 125000,
+            "Jumlah Pengembalian Dana ke Pembeli": -125000,
+            "Biaya Administrasi": -10000,
+            "Biaya Proses Pesanan": -1250
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A07-1",
+          "dibuat": "2026-10-02",
+          "dana": "2026-10-09",
+          "kolom": {
+            "Harga Produk": 358000,
+            "Biaya Administrasi": -28640,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 11000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -11000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A07-6",
+          "dibuat": "2026-10-14",
+          "dana": "2026-10-22",
+          "kolom": {
+            "Harga Produk": 244000,
+            "Biaya Administrasi": -19520,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 17000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -17000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A07-4",
+          "dibuat": "2026-10-25",
+          "dana": "2026-11-03",
+          "kolom": {
+            "Harga Produk": 362000,
+            "Biaya Administrasi": -28960,
+            "Biaya Proses Pesanan": -1250
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A07-2",
+          "dibuat": "2026-10-28",
+          "dana": "2026-11-07",
+          "kolom": {
+            "Harga Produk": 93000,
+            "Biaya Administrasi": -7440,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 16000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -16000
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A07-1",
+      "status": "Selesai",
+      "dibuat": "2026-10-02"
+    },
+    {
+      "nomor": "UJI-A07-2",
+      "status": "Selesai",
+      "dibuat": "2026-10-28"
+    },
+    {
+      "nomor": "UJI-A07-3",
+      "status": "Batal",
+      "dibuat": "2026-10-16"
+    },
+    {
+      "nomor": "UJI-A07-4",
+      "status": "Selesai",
+      "dibuat": "2026-10-25"
+    },
+    {
+      "nomor": "UJI-A07-5",
+      "status": "Batal",
+      "dibuat": "2026-10-02"
+    },
+    {
+      "nomor": "UJI-A07-6",
+      "status": "Selesai",
+      "dibuat": "2026-10-14"
+    }
+  ],
+  "pesan": [],
+  "kunci": [
+    {
+      "nomor": "UJI-A07-5",
+      "jenis": "pesanan_gagal",
+      "putusan": "tagih",
+      "nominal": 11250,
+      "alasan": "UJI-A07-5 batal dan uang pembeli kembali penuh, tetapi biaya administrasi Rp10.000 dan biaya proses Rp1.250 tetap ditarik."
+    }
+  ]
+}

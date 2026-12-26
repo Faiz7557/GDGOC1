@@ -1,0 +1,108 @@
+{
+  "id": "A30",
+  "hari_ini": "2026-11-18",
+  "judul": "Klaim disetujui, tanggal janji belum tiba",
+  "laporan": [
+    {
+      "dari": "2026-10-10",
+      "sampai": "2026-11-17",
+      "baris": [
+        {
+          "nomor": "UJI-A30-4",
+          "dibuat": "2026-10-24",
+          "dana": "2026-11-02",
+          "kolom": {
+            "Harga Produk": 251000,
+            "Biaya Administrasi": -20080,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 19000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -19000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A30-2",
+          "dibuat": "2026-10-28",
+          "dana": "2026-11-04",
+          "kolom": {
+            "Harga Produk": 418000,
+            "Biaya Administrasi": -33440,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 8000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -8000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A30-1",
+          "dibuat": "2026-10-31",
+          "dana": "2026-11-11",
+          "kolom": {
+            "Harga Produk": 239000,
+            "Biaya Administrasi": -19120,
+            "Biaya Proses Pesanan": -1250,
+            "Biaya Layanan": -9560
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A30-3",
+          "dibuat": "2026-11-04",
+          "dana": "2026-11-15",
+          "kolom": {
+            "Harga Produk": 149000,
+            "Biaya Administrasi": -11920,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 19000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -19000
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A30-1",
+      "status": "Selesai",
+      "dibuat": "2026-10-31"
+    },
+    {
+      "nomor": "UJI-A30-2",
+      "status": "Selesai",
+      "dibuat": "2026-10-28"
+    },
+    {
+      "nomor": "UJI-A30-3",
+      "status": "Selesai",
+      "dibuat": "2026-11-04"
+    },
+    {
+      "nomor": "UJI-A30-4",
+      "status": "Selesai",
+      "dibuat": "2026-10-24"
+    },
+    {
+      "nomor": "UJI-A30-5",
+      "status": "Batal",
+      "dibuat": "2026-10-13"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-11-09",
+      "teks": "Klaim kehilangan pesanan UJI-A30-5 disetujui. Kompensasi Rp134.000 akan kami bayarkan paling lambat 30 November 2026."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A30-5",
+      "jenis": "klaim_belum_cair",
+      "putusan": "jangan",
+      "nominal": 0,
+      "alasan": "Klaim UJI-A30-5 disetujui, tetapi pencairannya dijanjikan paling lambat 30 November sehingga belum waktunya menagih."
+    }
+  ]
+}

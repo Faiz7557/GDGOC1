@@ -1,0 +1,94 @@
+{
+  "id": "A40",
+  "hari_ini": "2026-12-11",
+  "judul": "Laporan bulan persetujuan banding tidak diunggah",
+  "laporan": [
+    {
+      "dari": "2026-10-01",
+      "sampai": "2026-10-31",
+      "baris": [
+        {
+          "nomor": "UJI-A40-2",
+          "dibuat": "2026-10-05",
+          "dana": "2026-10-20",
+          "kolom": {
+            "Harga Produk": 225000,
+            "Biaya Administrasi": -18000,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkos Kirim Pengembalian Barang": -20500
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    },
+    {
+      "dari": "2026-12-01",
+      "sampai": "2026-12-10",
+      "baris": [
+        {
+          "nomor": "UJI-A40-1",
+          "dibuat": "2026-11-28",
+          "dana": "2026-12-03",
+          "kolom": {
+            "Harga Produk": 134000,
+            "Biaya Administrasi": -10720,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 15000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -15000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A40-3",
+          "dibuat": "2026-11-28",
+          "dana": "2026-12-06",
+          "kolom": {
+            "Harga Produk": 192000,
+            "Biaya Administrasi": -15360,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 23000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -23000,
+            "Voucher disponsor oleh Penjual": -5000
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A40-1",
+      "status": "Selesai",
+      "dibuat": "2026-11-28"
+    },
+    {
+      "nomor": "UJI-A40-2",
+      "status": "Selesai",
+      "dibuat": "2026-10-05"
+    },
+    {
+      "nomor": "UJI-A40-3",
+      "status": "Selesai",
+      "dibuat": "2026-11-28"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-11-04",
+      "teks": "Halo Kak, banding pesanan UJI-A40-2 kami setujui. Ongkir returnya dikembalikan ke saldo Kakak dalam bulan November ini ya."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A40-2",
+      "jenis": "banding_menang",
+      "putusan": "tanya",
+      "nominal": 20500,
+      "alasan": "Banding UJI-A40-2 disetujui 4 November, tetapi laporan November tidak ada; Rp20.500 bisa saja sudah kembali pada bulan itu."
+    }
+  ]
+}

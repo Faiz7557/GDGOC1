@@ -1,0 +1,140 @@
+{
+  "id": "A27",
+  "hari_ini": "2026-11-19",
+  "judul": "Satu dari empat barang dikembalikan, barang lain tetap terjual",
+  "laporan": [
+    {
+      "dari": "2026-10-01",
+      "sampai": "2026-11-18",
+      "baris": [
+        {
+          "nomor": "UJI-A27-3",
+          "dibuat": "2026-09-30",
+          "dana": "2026-10-06",
+          "kolom": {
+            "Harga Produk": 312000,
+            "Biaya Administrasi": -24960,
+            "Biaya Proses Pesanan": -1250,
+            "Biaya Layanan": -12480
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A27-4",
+          "dibuat": "2026-10-05",
+          "dana": "2026-10-11",
+          "kolom": {
+            "Harga Produk": 219000,
+            "Biaya Administrasi": -17520,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 10000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -10000,
+            "Biaya Layanan": -8760,
+            "Voucher disponsor oleh Penjual": -2000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A27-1",
+          "dibuat": "2026-10-09",
+          "dana": "2026-10-18",
+          "kolom": {
+            "Harga Produk": 314000,
+            "Biaya Administrasi": -25120,
+            "Biaya Proses Pesanan": -1250,
+            "Voucher disponsor oleh Penjual": -3000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A27-5",
+          "dibuat": "2026-10-08",
+          "dana": "2026-10-22",
+          "kolom": {
+            "Harga Produk": 340000,
+            "Jumlah Pengembalian Dana ke Pembeli": -85000,
+            "Biaya Administrasi": -20400,
+            "Biaya Proses Pesanan": -1250,
+            "Biaya Layanan": -10200
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A27-6",
+          "dibuat": "2026-10-19",
+          "dana": "2026-10-26",
+          "kolom": {
+            "Harga Produk": 309000,
+            "Biaya Administrasi": -24720,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 15000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -15000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A27-2",
+          "dibuat": "2026-11-11",
+          "dana": "2026-11-17",
+          "kolom": {
+            "Harga Produk": 45000,
+            "Biaya Administrasi": -3600,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 9000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -9000
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A27-1",
+      "status": "Selesai",
+      "dibuat": "2026-10-09"
+    },
+    {
+      "nomor": "UJI-A27-2",
+      "status": "Selesai",
+      "dibuat": "2026-11-11"
+    },
+    {
+      "nomor": "UJI-A27-3",
+      "status": "Selesai",
+      "dibuat": "2026-09-30"
+    },
+    {
+      "nomor": "UJI-A27-4",
+      "status": "Selesai",
+      "dibuat": "2026-10-05"
+    },
+    {
+      "nomor": "UJI-A27-5",
+      "status": "Selesai",
+      "dibuat": "2026-10-08"
+    },
+    {
+      "nomor": "UJI-A27-6",
+      "status": "Selesai",
+      "dibuat": "2026-10-19"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-10-20",
+      "teks": "Pengembalian dana sebagian untuk pesanan UJI-A27-5 telah selesai: 1 dari 4 barang, senilai Rp85.000. Sisa pesanan tetap dianggap berhasil."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A27-5",
+      "jenis": "pesanan_gagal",
+      "putusan": "jangan",
+      "nominal": 0,
+      "alasan": "Pembeli UJI-A27-5 hanya mengembalikan satu dari empat barang, jadi biaya atas Rp255.000 yang tetap terjual sah."
+    }
+  ]
+}

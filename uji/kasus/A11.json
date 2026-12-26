@@ -1,0 +1,80 @@
+{
+  "id": "A11",
+  "hari_ini": "2026-11-27",
+  "judul": "Satu pesanan kembali penuh, tetangganya kembali sebagian",
+  "laporan": [
+    {
+      "dari": "2026-10-05",
+      "sampai": "2026-11-26",
+      "baris": [
+        {
+          "nomor": "UJI-A11-1",
+          "dibuat": "2026-10-07",
+          "dana": "2026-10-20",
+          "kolom": {
+            "Harga Produk": 99000,
+            "Jumlah Pengembalian Dana ke Pembeli": -99000,
+            "Biaya Administrasi": -7920,
+            "Biaya Gratis Ongkir XTRA": -3960,
+            "Biaya Proses Pesanan": -1250
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A11-2",
+          "dibuat": "2026-10-08",
+          "dana": "2026-10-21",
+          "kolom": {
+            "Harga Produk": 300000,
+            "Jumlah Pengembalian Dana ke Pembeli": -100000,
+            "Biaya Administrasi": -16000,
+            "Biaya Proses Pesanan": -1250
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A11-3",
+          "dibuat": "2026-11-11",
+          "dana": "2026-11-18",
+          "kolom": {
+            "Harga Produk": 305000,
+            "Biaya Administrasi": -24400,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 8000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -8000
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A11-1",
+      "status": "Selesai",
+      "dibuat": "2026-10-07"
+    },
+    {
+      "nomor": "UJI-A11-2",
+      "status": "Selesai",
+      "dibuat": "2026-10-08"
+    },
+    {
+      "nomor": "UJI-A11-3",
+      "status": "Selesai",
+      "dibuat": "2026-11-11"
+    }
+  ],
+  "pesan": [],
+  "kunci": [
+    {
+      "nomor": "UJI-A11-1",
+      "jenis": "pesanan_gagal",
+      "putusan": "tagih",
+      "nominal": 13130,
+      "alasan": "Dana UJI-A11-1 dikembalikan penuh sehingga Rp13.130 biayanya salah tarik; UJI-A11-2 hanya kembali sebagian sehingga biayanya sah."
+    }
+  ]
+}

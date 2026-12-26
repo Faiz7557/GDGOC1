@@ -1,0 +1,112 @@
+{
+  "id": "A24",
+  "hari_ini": "2026-11-21",
+  "judul": "Ongkir retur sudah kembali setelah banding menang",
+  "laporan": [
+    {
+      "dari": "2026-09-20",
+      "sampai": "2026-11-20",
+      "baris": [
+        {
+          "nomor": "UJI-A24-4",
+          "dibuat": "2026-09-20",
+          "dana": "2026-09-26",
+          "kolom": {
+            "Harga Produk": 133000,
+            "Biaya Administrasi": -10640,
+            "Biaya Proses Pesanan": -1250
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A24-1",
+          "dibuat": "2026-09-23",
+          "dana": "2026-10-06",
+          "kolom": {
+            "Harga Produk": 260000,
+            "Biaya Administrasi": -20800,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkos Kirim Pengembalian Barang": -21500
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A24-2",
+          "dibuat": "2026-10-02",
+          "dana": "2026-10-08",
+          "kolom": {
+            "Harga Produk": 389000,
+            "Biaya Administrasi": -31120,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 9000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -9000,
+            "Voucher disponsor oleh Penjual": -3000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A24-3",
+          "dibuat": "2026-10-11",
+          "dana": "2026-10-19",
+          "kolom": {
+            "Harga Produk": 225000,
+            "Biaya Administrasi": -18000,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 20000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -20000,
+            "Biaya Layanan": -9000,
+            "Voucher disponsor oleh Penjual": -3000
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [
+        {
+          "tanggal": "2026-10-28",
+          "tipe": "Pengembalian Ongkos Kirim Retur",
+          "alasan": "Penyesuaian hasil banding",
+          "nominal": 21500,
+          "nomor": "UJI-A24-1"
+        }
+      ],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A24-1",
+      "status": "Selesai",
+      "dibuat": "2026-09-23"
+    },
+    {
+      "nomor": "UJI-A24-2",
+      "status": "Selesai",
+      "dibuat": "2026-10-02"
+    },
+    {
+      "nomor": "UJI-A24-3",
+      "status": "Selesai",
+      "dibuat": "2026-10-11"
+    },
+    {
+      "nomor": "UJI-A24-4",
+      "status": "Selesai",
+      "dibuat": "2026-09-20"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-10-20",
+      "teks": "Banding pesanan UJI-A24-1 disetujui. Ongkos kirim pengembalian yang sudah dipotong akan kami kembalikan."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A24-1",
+      "jenis": "banding_menang",
+      "putusan": "jangan",
+      "nominal": 0,
+      "alasan": "Ongkir retur Rp21.500 pada UJI-A24-1 sudah dikembalikan penuh 28 Oktober."
+    }
+  ]
+}

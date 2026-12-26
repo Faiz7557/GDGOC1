@@ -1,0 +1,131 @@
+{
+  "id": "A12",
+  "hari_ini": "2026-12-01",
+  "judul": "Biaya pesanan batal tidak kembali di laporan bulan berikutnya",
+  "laporan": [
+    {
+      "dari": "2026-10-01",
+      "sampai": "2026-10-31",
+      "baris": [
+        {
+          "nomor": "UJI-A12-4",
+          "dibuat": "2026-09-28",
+          "dana": "2026-10-08",
+          "kolom": {
+            "Harga Produk": 390000,
+            "Biaya Administrasi": -31200,
+            "Biaya Proses Pesanan": -1250
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A12-2",
+          "dibuat": "2026-09-29",
+          "dana": "2026-10-10",
+          "kolom": {
+            "Harga Produk": 218000,
+            "Biaya Administrasi": -17440,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 13000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -13000,
+            "Voucher disponsor oleh Penjual": -2000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A12-1",
+          "dibuat": "2026-10-17",
+          "dana": "2026-10-23",
+          "kolom": {
+            "Harga Produk": 67000,
+            "Jumlah Pengembalian Dana ke Pembeli": -67000,
+            "Biaya Administrasi": -5360,
+            "Biaya Layanan": -2680
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    },
+    {
+      "dari": "2026-11-01",
+      "sampai": "2026-11-30",
+      "baris": [
+        {
+          "nomor": "UJI-A12-5",
+          "dibuat": "2026-10-27",
+          "dana": "2026-11-05",
+          "kolom": {
+            "Harga Produk": 42000,
+            "Biaya Administrasi": -3360,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 17000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -17000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A12-3",
+          "dibuat": "2026-11-04",
+          "dana": "2026-11-11",
+          "kolom": {
+            "Harga Produk": 207000,
+            "Biaya Administrasi": -16560,
+            "Biaya Proses Pesanan": -1250
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A12-1",
+      "status": "Batal",
+      "dibuat": "2026-10-17"
+    },
+    {
+      "nomor": "UJI-A12-2",
+      "status": "Selesai",
+      "dibuat": "2026-09-29"
+    },
+    {
+      "nomor": "UJI-A12-3",
+      "status": "Selesai",
+      "dibuat": "2026-11-04"
+    },
+    {
+      "nomor": "UJI-A12-4",
+      "status": "Selesai",
+      "dibuat": "2026-09-28"
+    },
+    {
+      "nomor": "UJI-A12-5",
+      "status": "Selesai",
+      "dibuat": "2026-10-27"
+    },
+    {
+      "nomor": "UJI-A12-6",
+      "status": "Batal",
+      "dibuat": "2026-10-06"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-11-05",
+      "teks": "Hai Penjual! Siap sambut promo akhir tahun? Daftarkan produkmu sekarang juga di menu Promosi."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A12-1",
+      "jenis": "pesanan_gagal",
+      "putusan": "tagih",
+      "nominal": 8040,
+      "alasan": "UJI-A12-1 batal, biaya Rp8.040 ditarik pada Oktober, dan laporan November tidak memuat pengembaliannya."
+    }
+  ]
+}

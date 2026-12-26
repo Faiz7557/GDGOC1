@@ -1,0 +1,93 @@
+{
+  "id": "A16",
+  "hari_ini": "2026-11-27",
+  "judul": "Semula hanya diteruskan, lalu benar-benar disetujui",
+  "laporan": [
+    {
+      "dari": "2026-09-20",
+      "sampai": "2026-11-26",
+      "baris": [
+        {
+          "nomor": "UJI-A16-1",
+          "dibuat": "2026-10-16",
+          "dana": "2026-10-21",
+          "kolom": {
+            "Harga Produk": 127000,
+            "Biaya Administrasi": -10160,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 20000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -20000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A16-2",
+          "dibuat": "2026-11-05",
+          "dana": "2026-11-13",
+          "kolom": {
+            "Harga Produk": 351000,
+            "Biaya Administrasi": -28080,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 17000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -17000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A16-4",
+          "dibuat": "2026-11-14",
+          "dana": "2026-11-25",
+          "kolom": {
+            "Harga Produk": 158000,
+            "Biaya Administrasi": -12640,
+            "Biaya Proses Pesanan": -1250
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A16-1",
+      "status": "Selesai",
+      "dibuat": "2026-10-16"
+    },
+    {
+      "nomor": "UJI-A16-2",
+      "status": "Selesai",
+      "dibuat": "2026-11-05"
+    },
+    {
+      "nomor": "UJI-A16-3",
+      "status": "Batal",
+      "dibuat": "2026-09-24"
+    },
+    {
+      "nomor": "UJI-A16-4",
+      "status": "Selesai",
+      "dibuat": "2026-11-14"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-10-06",
+      "teks": "Terima kasih sudah menghubungi kami. Laporan paket hilang untuk pesanan UJI-A16-3 sudah kami teruskan ke tim terkait."
+    },
+    {
+      "tanggal": "2026-10-14",
+      "teks": "Update pesanan UJI-A16-3: tim pengiriman mengonfirmasi paket hilang. Klaim kamu disetujui sebesar Rp212.000, dibayarkan dalam 5 hari kerja ke Saldo Penjual."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A16-3",
+      "jenis": "klaim_belum_cair",
+      "putusan": "tagih",
+      "nominal": 212000,
+      "alasan": "Pesan 6 Oktober baru meneruskan, tetapi pesan 14 Oktober menyetujui klaim UJI-A16-3 Rp212.000 dan tenggat 5 hari kerjanya sudah lama lewat."
+    }
+  ]
+}

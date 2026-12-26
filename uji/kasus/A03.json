@@ -1,0 +1,127 @@
+{
+  "id": "A03",
+  "hari_ini": "2026-11-20",
+  "judul": "Awalnya ditolak, tinjauan ulang memenangkan penjual",
+  "laporan": [
+    {
+      "dari": "2026-09-01",
+      "sampai": "2026-11-19",
+      "baris": [
+        {
+          "nomor": "UJI-A03-2",
+          "dibuat": "2026-09-06",
+          "dana": "2026-09-22",
+          "kolom": {
+            "Harga Produk": 240000,
+            "Biaya Administrasi": -19200,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkos Kirim Pengembalian Barang": -16000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A03-1",
+          "dibuat": "2026-09-18",
+          "dana": "2026-09-23",
+          "kolom": {
+            "Harga Produk": 190000,
+            "Biaya Administrasi": -15200,
+            "Biaya Proses Pesanan": -1250
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A03-6",
+          "dibuat": "2026-10-13",
+          "dana": "2026-10-18",
+          "kolom": {
+            "Harga Produk": 178000,
+            "Biaya Administrasi": -14240,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 9000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -9000,
+            "Biaya Layanan": -7120
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A03-5",
+          "dibuat": "2026-10-17",
+          "dana": "2026-10-28",
+          "kolom": {
+            "Harga Produk": 206000,
+            "Biaya Administrasi": -16480,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 10000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -10000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A03-3",
+          "dibuat": "2026-11-05",
+          "dana": "2026-11-13",
+          "kolom": {
+            "Harga Produk": 271000,
+            "Biaya Administrasi": -21680,
+            "Biaya Proses Pesanan": -1250
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A03-1",
+      "status": "Selesai",
+      "dibuat": "2026-09-18"
+    },
+    {
+      "nomor": "UJI-A03-2",
+      "status": "Selesai",
+      "dibuat": "2026-09-06"
+    },
+    {
+      "nomor": "UJI-A03-3",
+      "status": "Selesai",
+      "dibuat": "2026-11-05"
+    },
+    {
+      "nomor": "UJI-A03-4",
+      "status": "Batal",
+      "dibuat": "2026-09-12"
+    },
+    {
+      "nomor": "UJI-A03-5",
+      "status": "Selesai",
+      "dibuat": "2026-10-17"
+    },
+    {
+      "nomor": "UJI-A03-6",
+      "status": "Selesai",
+      "dibuat": "2026-10-13"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-09-28",
+      "teks": "Banding untuk pesanan UJI-A03-2 ditolak karena video buka paket belum kami terima."
+    },
+    {
+      "tanggal": "2026-10-15",
+      "teks": "Menindaklanjuti peninjauan ulang atas pesanan UJI-A03-2: video buka paket sudah kami terima dan kami nyatakan valid. Keputusan penolakan tanggal 28 September dibatalkan, dan banding Anda kini disetujui. Ini keputusan akhir."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A03-2",
+      "jenis": "banding_menang",
+      "putusan": "tagih",
+      "nominal": 16000,
+      "alasan": "Keputusan terbaru (15 Oktober) menyetujui banding UJI-A03-2 dan membatalkan penolakan 28 September, tetapi Rp16.000 belum kembali."
+    }
+  ]
+}

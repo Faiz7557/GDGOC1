@@ -1,0 +1,125 @@
+{
+  "id": "A14",
+  "hari_ini": "2026-11-24",
+  "judul": "Kompensasi klaim masuk kurang dari yang disetujui",
+  "laporan": [
+    {
+      "dari": "2026-09-20",
+      "sampai": "2026-11-23",
+      "baris": [
+        {
+          "nomor": "UJI-A14-5",
+          "dibuat": "2026-09-30",
+          "dana": "2026-10-05",
+          "kolom": {
+            "Harga Produk": 412000,
+            "Biaya Administrasi": -32960,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 17000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -17000,
+            "Voucher disponsor oleh Penjual": -5000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A14-2",
+          "dibuat": "2026-10-05",
+          "dana": "2026-10-11",
+          "kolom": {
+            "Harga Produk": 218000,
+            "Biaya Administrasi": -17440,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 14000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -14000,
+            "Voucher disponsor oleh Penjual": -3000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A14-4",
+          "dibuat": "2026-10-17",
+          "dana": "2026-10-26",
+          "kolom": {
+            "Harga Produk": 210000,
+            "Biaya Administrasi": -16800,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 14000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -14000,
+            "Voucher disponsor oleh Penjual": -2000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A14-1",
+          "dibuat": "2026-11-04",
+          "dana": "2026-11-15",
+          "kolom": {
+            "Harga Produk": 169000,
+            "Biaya Administrasi": -13520,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 10000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -10000
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [
+        {
+          "tanggal": "2026-10-16",
+          "tipe": "Kompensasi Barang Hilang",
+          "alasan": "Klaim barang hilang disetujui",
+          "nominal": 100000,
+          "nomor": "UJI-A14-6"
+        }
+      ],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A14-1",
+      "status": "Selesai",
+      "dibuat": "2026-11-04"
+    },
+    {
+      "nomor": "UJI-A14-2",
+      "status": "Selesai",
+      "dibuat": "2026-10-05"
+    },
+    {
+      "nomor": "UJI-A14-3",
+      "status": "Batal",
+      "dibuat": "2026-10-02"
+    },
+    {
+      "nomor": "UJI-A14-4",
+      "status": "Selesai",
+      "dibuat": "2026-10-17"
+    },
+    {
+      "nomor": "UJI-A14-5",
+      "status": "Selesai",
+      "dibuat": "2026-09-30"
+    },
+    {
+      "nomor": "UJI-A14-6",
+      "status": "Batal",
+      "dibuat": "2026-09-22"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-10-09",
+      "teks": "Klaim Anda atas pesanan UJI-A14-6 disetujui dengan nilai kompensasi Rp150.000. Dana dikreditkan paling lambat 23 Oktober 2026."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A14-6",
+      "jenis": "klaim_belum_cair",
+      "putusan": "tagih",
+      "nominal": 50000,
+      "alasan": "Kompensasi UJI-A14-6 disetujui Rp150.000, tetapi yang masuk hanya Rp100.000."
+    }
+  ]
+}

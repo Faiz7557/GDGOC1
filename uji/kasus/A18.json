@@ -1,0 +1,134 @@
+{
+  "id": "A18",
+  "hari_ini": "2026-11-16",
+  "judul": "PPh 22 awal Agustus belum kembali",
+  "laporan": [
+    {
+      "dari": "2026-08-01",
+      "sampai": "2026-11-15",
+      "baris": [
+        {
+          "nomor": "UJI-A18-1",
+          "dibuat": "2026-07-24",
+          "dana": "2026-08-03",
+          "kolom": {
+            "Harga Produk": 320000,
+            "Biaya Administrasi": -25600,
+            "Biaya Proses Pesanan": -1250,
+            "PPh 22": -1600
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A18-4",
+          "dibuat": "2026-08-25",
+          "dana": "2026-09-01",
+          "kolom": {
+            "Harga Produk": 101000,
+            "Biaya Administrasi": -8080,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 22000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -22000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A18-3",
+          "dibuat": "2026-08-25",
+          "dana": "2026-09-03",
+          "kolom": {
+            "Harga Produk": 380000,
+            "Biaya Administrasi": -30400,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 11000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -11000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A18-5",
+          "dibuat": "2026-10-03",
+          "dana": "2026-10-13",
+          "kolom": {
+            "Harga Produk": 61000,
+            "Biaya Administrasi": -4880,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 23000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -23000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A18-6",
+          "dibuat": "2026-10-22",
+          "dana": "2026-10-30",
+          "kolom": {
+            "Harga Produk": 349000,
+            "Biaya Administrasi": -27920,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 22000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -22000,
+            "Biaya Layanan": -13960
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A18-2",
+          "dibuat": "2026-11-02",
+          "dana": "2026-11-08",
+          "kolom": {
+            "Harga Produk": 394000,
+            "Biaya Administrasi": -31520,
+            "Biaya Proses Pesanan": -1250,
+            "Biaya Layanan": -15760
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A18-1",
+      "status": "Selesai",
+      "dibuat": "2026-07-24"
+    },
+    {
+      "nomor": "UJI-A18-2",
+      "status": "Selesai",
+      "dibuat": "2026-11-02"
+    },
+    {
+      "nomor": "UJI-A18-3",
+      "status": "Selesai",
+      "dibuat": "2026-08-25"
+    },
+    {
+      "nomor": "UJI-A18-4",
+      "status": "Selesai",
+      "dibuat": "2026-08-25"
+    },
+    {
+      "nomor": "UJI-A18-5",
+      "status": "Selesai",
+      "dibuat": "2026-10-03"
+    },
+    {
+      "nomor": "UJI-A18-6",
+      "status": "Selesai",
+      "dibuat": "2026-10-22"
+    }
+  ],
+  "pesan": [],
+  "kunci": [
+    {
+      "nomor": "UJI-A18-1",
+      "jenis": "pph_agustus",
+      "putusan": "tagih",
+      "nominal": 1600,
+      "alasan": "PPh 22 Rp1.600 dipungut dari UJI-A18-1 yang dananya cair 3 Agustus dan tidak kembali sampai 15 November."
+    }
+  ]
+}

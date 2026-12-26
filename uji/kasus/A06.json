@@ -1,0 +1,154 @@
+{
+  "id": "A06",
+  "hari_ini": "2026-11-30",
+  "judul": "Ongkir retur baru dikembalikan sebagian",
+  "laporan": [
+    {
+      "dari": "2026-09-15",
+      "sampai": "2026-10-31",
+      "baris": [
+        {
+          "nomor": "UJI-A06-2",
+          "dibuat": "2026-09-10",
+          "dana": "2026-09-18",
+          "kolom": {
+            "Harga Produk": 414000,
+            "Biaya Administrasi": -33120,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 13000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -13000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A06-4",
+          "dibuat": "2026-09-17",
+          "dana": "2026-09-22",
+          "kolom": {
+            "Harga Produk": 338000,
+            "Biaya Administrasi": -27040,
+            "Biaya Proses Pesanan": -1250,
+            "Biaya Layanan": -13520
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A06-5",
+          "dibuat": "2026-09-22",
+          "dana": "2026-10-02",
+          "kolom": {
+            "Harga Produk": 228000,
+            "Biaya Administrasi": -18240,
+            "Biaya Proses Pesanan": -1250,
+            "Voucher disponsor oleh Penjual": -5000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A06-1",
+          "dibuat": "2026-09-20",
+          "dana": "2026-10-05",
+          "kolom": {
+            "Harga Produk": 365000,
+            "Biaya Administrasi": -29200,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkos Kirim Pengembalian Barang": -31000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A06-6",
+          "dibuat": "2026-10-04",
+          "dana": "2026-10-10",
+          "kolom": {
+            "Harga Produk": 295000,
+            "Biaya Administrasi": -23600,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 14000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -14000,
+            "Biaya Layanan": -11800
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A06-3",
+          "dibuat": "2026-10-19",
+          "dana": "2026-10-30",
+          "kolom": {
+            "Harga Produk": 62000,
+            "Biaya Administrasi": -4960,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 13000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -13000,
+            "Voucher disponsor oleh Penjual": -5000
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [
+        {
+          "tanggal": "2026-10-26",
+          "tipe": "Pengembalian Ongkos Kirim Retur",
+          "alasan": "Penyesuaian hasil banding",
+          "nominal": 11000,
+          "nomor": "UJI-A06-1"
+        }
+      ],
+      "ongkir": []
+    },
+    {
+      "dari": "2026-11-01",
+      "sampai": "2026-11-29",
+      "baris": [],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A06-1",
+      "status": "Selesai",
+      "dibuat": "2026-09-20"
+    },
+    {
+      "nomor": "UJI-A06-2",
+      "status": "Selesai",
+      "dibuat": "2026-09-10"
+    },
+    {
+      "nomor": "UJI-A06-3",
+      "status": "Selesai",
+      "dibuat": "2026-10-19"
+    },
+    {
+      "nomor": "UJI-A06-4",
+      "status": "Selesai",
+      "dibuat": "2026-09-17"
+    },
+    {
+      "nomor": "UJI-A06-5",
+      "status": "Selesai",
+      "dibuat": "2026-09-22"
+    },
+    {
+      "nomor": "UJI-A06-6",
+      "status": "Selesai",
+      "dibuat": "2026-10-04"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-10-19",
+      "teks": "Hasil banding UJI-A06-1: DISETUJUI. Seluruh ongkos kirim pengembalian yang telah dipotong akan dikembalikan ke penjual paling lambat 30 Oktober 2026."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A06-1",
+      "jenis": "banding_menang",
+      "putusan": "tagih",
+      "nominal": 20000,
+      "alasan": "Dari ongkir retur Rp31.000 pada UJI-A06-1 yang bandingnya dimenangkan, baru Rp11.000 yang kembali."
+    }
+  ]
+}

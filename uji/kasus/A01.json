@@ -1,0 +1,81 @@
+{
+  "id": "A01",
+  "hari_ini": "2026-11-16",
+  "judul": "Banding menang, ongkir retur tetap dipotong",
+  "laporan": [
+    {
+      "dari": "2026-09-01",
+      "sampai": "2026-11-15",
+      "baris": [
+        {
+          "nomor": "UJI-A01-2",
+          "dibuat": "2026-09-14",
+          "dana": "2026-09-30",
+          "kolom": {
+            "Harga Produk": 185000,
+            "Biaya Administrasi": -14800,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkos Kirim Pengembalian Barang": -18500
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A01-3",
+          "dibuat": "2026-10-23",
+          "dana": "2026-11-01",
+          "kolom": {
+            "Harga Produk": 196000,
+            "Biaya Administrasi": -15680,
+            "Biaya Proses Pesanan": -1250
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A01-1",
+          "dibuat": "2026-11-04",
+          "dana": "2026-11-15",
+          "kolom": {
+            "Harga Produk": 95000,
+            "Biaya Administrasi": -7600,
+            "Biaya Proses Pesanan": -1250
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A01-1",
+      "status": "Selesai",
+      "dibuat": "2026-11-04"
+    },
+    {
+      "nomor": "UJI-A01-2",
+      "status": "Selesai",
+      "dibuat": "2026-09-14"
+    },
+    {
+      "nomor": "UJI-A01-3",
+      "status": "Selesai",
+      "dibuat": "2026-10-23"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-10-12",
+      "teks": "Yth. Penjual, setelah meninjau bukti yang Anda kirimkan, kami memutuskan banding Anda untuk pesanan UJI-A01-2 DISETUJUI. Pengembalian ini bukan kesalahan penjual sehingga ongkos kirim pengembalian tidak menjadi tanggungan Anda. Terima kasih."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A01-2",
+      "jenis": "banding_menang",
+      "putusan": "tagih",
+      "nominal": 18500,
+      "alasan": "Banding UJI-A01-2 disetujui 12 Oktober, tetapi ongkir retur Rp18.500 tidak kembali sampai laporan berakhir 15 November."
+    }
+  ]
+}

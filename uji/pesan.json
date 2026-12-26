@@ -1,0 +1,946 @@
+[
+  {
+    "id": "B01",
+    "tanggal": "2026-11-13",
+    "teks": "Kami mohon maaf atas keterlambatan tanggapan untuk UJI-B01. Antrean peninjauan sedang tinggi sehingga hasilnya belum dapat kami sampaikan hari ini. Kami akan memberi kabar begitu keputusan tersedia.",
+    "nomor_dikenal": [
+      "UJI-B01"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B01",
+        "jenis": "bukan_keputusan",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B02",
+    "tanggal": "2026-11-09",
+    "teks": "Persetujuan klaim UJI-B02 kemarin adalah kekeliruan sistem dan sudah kami cabut. Klaim tersebut ditolak karena diajukan lewat batas waktu.",
+    "nomor_dikenal": [
+      "UJI-B02"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B02",
+        "jenis": "klaim_ditolak",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B03",
+    "tanggal": "2026-11-11",
+    "teks": "Klaim UJI-B03-1 disetujui sebesar Rp52.000. Untuk klaim UJI-B03-2, mohon maaf ditolak karena paket tercatat sudah diterima.",
+    "nomor_dikenal": [
+      "UJI-B03-1",
+      "UJI-B03-2"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B03-1",
+        "jenis": "klaim_disetujui",
+        "nominal": 52000
+      },
+      {
+        "nomor": "UJI-B03-2",
+        "jenis": "klaim_ditolak",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B04",
+    "tanggal": "2026-11-13",
+    "teks": "Oke kak, UJI-B04 udah diputusin tim dan udah disesuaikan sama hasilnya ya",
+    "nomor_dikenal": [
+      "UJI-B04"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B04",
+        "jenis": "tidak_jelas",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B05",
+    "tanggal": "2026-11-09",
+    "teks": "Agar keberatan Anda atas potongan pesanan UJI-B05 bisa kami periksa, mohon balas pesan ini dengan tangkapan layar rincian penghasilan pesanan tersebut.",
+    "nomor_dikenal": [
+      "UJI-B05"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B05",
+        "jenis": "minta_bukti",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B06",
+    "tanggal": "2026-11-12",
+    "teks": "[Notifikasi Otomatis] Hasil banding | No. Pesanan: UJI-B06 | Status: Ditolak | Keterangan: melewati batas waktu pengajuan.",
+    "nomor_dikenal": [
+      "UJI-B06"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B06",
+        "jenis": "banding_ditolak",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B07",
+    "tanggal": "2026-11-13",
+    "teks": "Terima kasih telah menunggu. Kami memahami proses ini cukup panjang dan mungkin menimbulkan ketidaknyamanan. Tim kami sudah memeriksa foto kemasan, video pengepakan, serta riwayat percakapan dengan pembeli. Dari seluruh bukti tersebut kami menyimpulkan bahwa barang dikirim sesuai deskripsi. Dengan demikian, banding yang Anda ajukan untuk pesanan UJI-B07 kami kabulkan. Semoga penjualan Anda semakin lancar.",
+    "nomor_dikenal": [
+      "UJI-B07"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B07",
+        "jenis": "banding_disetujui",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B08",
+    "tanggal": "2026-11-13",
+    "teks": "Menanggapi klaim ganti rugi pesanan UJI-B08, kami sudah berkoordinasi dengan jasa kirim. Paket dinyatakan utuh saat serah terima sehingga permohonan ganti rugi tidak dapat dikabulkan. Keputusan ini bersifat akhir.",
+    "nomor_dikenal": [
+      "UJI-B08"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B08",
+        "jenis": "klaim_ditolak",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B09",
+    "tanggal": "2026-11-13",
+    "teks": "Untuk UJI-B09 hasilnya sama seperti yang kemarin dibahas di telepon ya Kak, tidak ada perubahan.",
+    "nomor_dikenal": [
+      "UJI-B09"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B09",
+        "jenis": "tidak_jelas",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B10",
+    "tanggal": "2026-11-10",
+    "teks": "Hasil peninjauan banding: pesanan UJI-B10-1 disetujui, pesanan UJI-B10-2 ditolak karena bukti tidak menunjukkan nomor resi.",
+    "nomor_dikenal": [
+      "UJI-B10-1",
+      "UJI-B10-2"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B10-1",
+        "jenis": "banding_disetujui",
+        "nominal": null
+      },
+      {
+        "nomor": "UJI-B10-2",
+        "jenis": "banding_ditolak",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B11",
+    "tanggal": "2026-11-10",
+    "teks": "Pengajuan banding Anda untuk pesanan UJI-B11 telah di",
+    "nomor_dikenal": [
+      "UJI-B11"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B11",
+        "jenis": "tidak_jelas",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B12",
+    "tanggal": "2026-11-13",
+    "teks": "Kak, keberatannya yang UJI-B12 ditolak ya. Pesanannya cuma dikembalikan sebagian, jadi biaya admin sisanya tetap berlaku.",
+    "nomor_dikenal": [
+      "UJI-B12"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B12",
+        "jenis": "keberatan_ditolak",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B13",
+    "tanggal": "2026-11-12",
+    "teks": "Untuk melanjutkan banding pesanan UJI-B13, mohon unggah video pengepakan paling lambat 18 November 2026.",
+    "nomor_dikenal": [
+      "UJI-B13"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B13",
+        "jenis": "minta_bukti",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B14",
+    "tanggal": "2026-11-12",
+    "teks": "Kami menghargai usaha Kakak melengkapi bukti. Namun setelah dicek satu per satu, videonya tidak memperlihatkan isi paket sebelum disegel. Karena itu banding pesanan UJI-B14 kami tolak. Untuk pesanan berikutnya, sebaiknya rekam proses pengepakan dari awal sampai label resi terpasang ya Kak.",
+    "nomor_dikenal": [
+      "UJI-B14"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B14",
+        "jenis": "banding_ditolak",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B15",
+    "tanggal": "2026-11-10",
+    "teks": "Kak, yang UJI-B15 sudah ya. Makasih",
+    "nomor_dikenal": [
+      "UJI-B15"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B15",
+        "jenis": "tidak_jelas",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B16",
+    "tanggal": "2026-11-12",
+    "teks": "Yth. Penjual, klaim atas pesanan UJI-B16 kami setujui. Nilai kompensasi mengikuti ketentuan yang berlaku dan akan terlihat di Saldo Penjual.",
+    "nomor_dikenal": [
+      "UJI-B16"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B16",
+        "jenis": "klaim_disetujui",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B17",
+    "tanggal": "2026-11-09",
+    "teks": "Banding UJI-B17-1 dan UJI-B17-2 sama-sama ditolak ya Kak, alasannya bukti yang dikirim bukan untuk pesanan tersebut.",
+    "nomor_dikenal": [
+      "UJI-B17-1",
+      "UJI-B17-2"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B17-1",
+        "jenis": "banding_ditolak",
+        "nominal": null
+      },
+      {
+        "nomor": "UJI-B17-2",
+        "jenis": "banding_ditolak",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B18",
+    "tanggal": "2026-11-09",
+    "teks": "[Notifikasi Otomatis] Klaim Barang Hilang | No. Pesanan: UJI-B18 | Status: Ditolak | Alasan: pengajuan ganda",
+    "nomor_dikenal": [
+      "UJI-B18"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B18",
+        "jenis": "klaim_ditolak",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B19",
+    "tanggal": "2026-11-09",
+    "teks": "Selamat datang di Pusat Edukasi Penjual! Pelajari cara mengajukan banding agar peluang disetujui lebih besar. Kelas gratis dibuka setiap Senin.",
+    "nomor_dikenal": [
+      "UJI-B19-1",
+      "UJI-B19-2"
+    ],
+    "kunci": [
+      {
+        "nomor": null,
+        "jenis": "bukan_keputusan",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B20",
+    "tanggal": "2026-11-12",
+    "teks": "Klaim pesanan UJI-B20 belum dapat kami proses karena dokumen belum lengkap. Silakan kirimkan foto kerusakan dan faktur pembelian dalam 3 hari kerja.",
+    "nomor_dikenal": [
+      "UJI-B20"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B20",
+        "jenis": "minta_bukti",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B21",
+    "tanggal": "2026-11-09",
+    "teks": "Yth. Penjual, surat keberatan mengenai biaya layanan pesanan UJI-B21 telah kami periksa dan kami setujui. Potongan akan dikoreksi pada periode penghasilan berikutnya.",
+    "nomor_dikenal": [
+      "UJI-B21"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B21",
+        "jenis": "keberatan_disetujui",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B22",
+    "tanggal": "2026-11-11",
+    "teks": "Mohon maaf, klaim paket hilang untuk pesanan UJI-B22 ditolak. Data jasa kirim menunjukkan paket sudah diterima pembeli.",
+    "nomor_dikenal": [
+      "UJI-B22"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B22",
+        "jenis": "klaim_ditolak",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B23",
+    "tanggal": "2026-11-12",
+    "teks": "Dari dua banding Anda, UJI-B23-1 dan UJI-B23-2, salah satunya kami setujui dan satunya lagi kami tolak. Rinciannya menyusul.",
+    "nomor_dikenal": [
+      "UJI-B23-1",
+      "UJI-B23-2"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B23-1",
+        "jenis": "tidak_jelas",
+        "nominal": null
+      },
+      {
+        "nomor": "UJI-B23-2",
+        "jenis": "tidak_jelas",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B24",
+    "tanggal": "2026-11-09",
+    "teks": "Sebelumnya banding UJI-B24 sempat kami tolak tanggal 3 November. Setelah ditinjau ulang, penolakan itu kami batalkan dan banding Kakak kami setujui. Mohon maaf atas kekeliruannya.",
+    "nomor_dikenal": [
+      "UJI-B24"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B24",
+        "jenis": "banding_disetujui",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B25",
+    "tanggal": "2026-11-11",
+    "teks": "Pengingat: pesanan UJI-B25-1 dan UJI-B25-2 harus dikirim paling lambat besok pukul 16.00 agar tidak batal otomatis.",
+    "nomor_dikenal": [
+      "UJI-B25-1",
+      "UJI-B25-2"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B25-1",
+        "jenis": "bukan_keputusan",
+        "nominal": null
+      },
+      {
+        "nomor": "UJI-B25-2",
+        "jenis": "bukan_keputusan",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B26",
+    "tanggal": "2026-11-13",
+    "teks": "Keberatan Anda atas pemotongan biaya pada pesanan UJI-B26 kami terima. Biaya administrasi Rp9.600 akan dikembalikan dalam 7 hari kerja.",
+    "nomor_dikenal": [
+      "UJI-B26"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B26",
+        "jenis": "keberatan_disetujui",
+        "nominal": 9600
+      }
+    ]
+  },
+  {
+    "id": "B27",
+    "tanggal": "2026-11-13",
+    "teks": "Yth. Penjual, mohon maaf, banding Anda untuk pesanan UJI-B27 tidak dapat kami setujui karena foto yang dilampirkan buram.",
+    "nomor_dikenal": [
+      "UJI-B27"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B27",
+        "jenis": "banding_ditolak",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B28",
+    "tanggal": "2026-11-12",
+    "teks": "[Hasil Keberatan] Pesanan UJI-B28. Keputusan: DITOLAK. Pemotongan dinyatakan sesuai syarat dan ketentuan.",
+    "nomor_dikenal": [
+      "UJI-B28"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B28",
+        "jenis": "keberatan_ditolak",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B29",
+    "tanggal": "2026-11-09",
+    "teks": "[Notifikasi Otomatis] Banding pesanan UJI-B29 telah kami terima dan sedang ditinjau. Estimasi hasil: 5 hari kerja.",
+    "nomor_dikenal": [
+      "UJI-B29"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B29",
+        "jenis": "bukan_keputusan",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B30",
+    "tanggal": "2026-11-12",
+    "teks": "[Notifikasi Otomatis] Hasil banding | No. Pesanan: UJI-B30 | Status: Disetujui | Keterangan: bukti penjual valid.",
+    "nomor_dikenal": [
+      "UJI-B30"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B30",
+        "jenis": "banding_disetujui",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B31",
+    "tanggal": "2026-11-09",
+    "teks": "Banding pesanan UJI-B31 disetujui. Ongkos kirim pengembalian sebesar Rp17.500 akan dikembalikan ke Saldo Penjual dalam 5 hari kerja.",
+    "nomor_dikenal": [
+      "UJI-B31"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B31",
+        "jenis": "banding_disetujui",
+        "nominal": 17500
+      }
+    ]
+  },
+  {
+    "id": "B32",
+    "tanggal": "2026-11-10",
+    "teks": "Pengajuan Kakak sudah selesai diputuskan dan hasilnya sudah kami proses ya, terima kasih.",
+    "nomor_dikenal": [
+      "UJI-B32-1",
+      "UJI-B32-2"
+    ],
+    "kunci": [
+      {
+        "nomor": null,
+        "jenis": "tidak_jelas",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B33",
+    "tanggal": "2026-11-11",
+    "teks": "Jasa kirim mengakui paket UJI-B33 hilang di gudang transit. Karena itu klaim Kakak kami terima, dan ganti rugi Rp310.000 kami proses ke saldo dalam 10 hari kerja. Mohon maaf atas kendalanya.",
+    "nomor_dikenal": [
+      "UJI-B33"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B33",
+        "jenis": "klaim_disetujui",
+        "nominal": 310000
+      }
+    ]
+  },
+  {
+    "id": "B34",
+    "tanggal": "2026-11-13",
+    "teks": "Kak, boleh minta foto timbangan paketnya buat UJI-B34? Yang kelihatan angka berat sama nomor resinya ya",
+    "nomor_dikenal": [
+      "UJI-B34"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B34",
+        "jenis": "minta_bukti",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B35",
+    "tanggal": "2026-11-09",
+    "teks": "Kak, utk klaim barang rusak UJI-B35 ga bisa kami setujui ya, soalnya packingnya ga pakai pelindung",
+    "nomor_dikenal": [
+      "UJI-B35"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B35",
+        "jenis": "klaim_ditolak",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B36",
+    "tanggal": "2026-11-09",
+    "teks": "Jika klaim pesanan UJI-B36 disetujui, kompensasi Rp175.000 akan masuk ke saldo dalam 7 hari kerja. Saat ini klaim masih dalam peninjauan.",
+    "nomor_dikenal": [
+      "UJI-B36"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B36",
+        "jenis": "bukan_keputusan",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B37",
+    "tanggal": "2026-11-12",
+    "teks": "Status klaim pesanan UJI-B37: {{status_klaim}}. Nominal: Rp{{nominal}}. Terima kasih telah berjualan bersama kami.",
+    "nomor_dikenal": [
+      "UJI-B37"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B37",
+        "jenis": "tidak_jelas",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B38",
+    "tanggal": "2026-11-11",
+    "teks": "Banding untuk UJI-B38 yang tadinya disetujui kami batalkan setelah pemeriksaan ulang. Hasil akhirnya: ditolak.",
+    "nomor_dikenal": [
+      "UJI-B38"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B38",
+        "jenis": "banding_ditolak",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B39",
+    "tanggal": "2026-11-12",
+    "teks": "[Hasil Keberatan] Pesanan UJI-B39. Keputusan: DITERIMA. Pemotongan dinyatakan tidak sesuai dan akan dibatalkan.",
+    "nomor_dikenal": [
+      "UJI-B39"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B39",
+        "jenis": "keberatan_disetujui",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B40",
+    "tanggal": "2026-11-13",
+    "teks": "Haii Kak, bandingnya buat UJI-B40 udah kita approve yaa, makasih udah kirim videonya",
+    "nomor_dikenal": [
+      "UJI-B40"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B40",
+        "jenis": "banding_disetujui",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B41",
+    "tanggal": "2026-11-09",
+    "teks": "[Notifikasi Otomatis] Klaim Barang Rusak | No. Pesanan: UJI-B41 | Status: Disetujui | Nominal: Rp236.500 | Estimasi: 3-5 hari kerja",
+    "nomor_dikenal": [
+      "UJI-B41"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B41",
+        "jenis": "klaim_disetujui",
+        "nominal": 236500
+      }
+    ]
+  },
+  {
+    "id": "B42",
+    "tanggal": "2026-11-09",
+    "teks": "Yth. Penjual, berdasarkan peninjauan atas bukti yang Anda ajukan, banding untuk pesanan UJI-B42 dinyatakan DISETUJUI. Dana pesanan akan dilepaskan sesuai jadwal.",
+    "nomor_dikenal": [
+      "UJI-B42"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B42",
+        "jenis": "banding_disetujui",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B43",
+    "tanggal": "2026-11-12",
+    "teks": "Keberatan atas potongan biaya pesanan UJI-B43 tidak dapat kami terima karena biaya sudah sesuai dengan kategori produk.",
+    "nomor_dikenal": [
+      "UJI-B43"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B43",
+        "jenis": "keberatan_ditolak",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B44",
+    "tanggal": "2026-11-10",
+    "teks": "Baik Kak, laporan untuk pesanan UJI-B44 sudah kami teruskan ke tim terkait ya. Mohon ditunggu.",
+    "nomor_dikenal": [
+      "UJI-B44"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B44",
+        "jenis": "bukan_keputusan",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B45",
+    "tanggal": "2026-11-09",
+    "teks": "Terima kasih, bukti untuk UJI-B45 sudah kami terima, tetapi videonya terpotong. Mohon kirim ulang versi lengkapnya supaya peninjauan bisa dilanjutkan.",
+    "nomor_dikenal": [
+      "UJI-B45"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B45",
+        "jenis": "minta_bukti",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B46",
+    "tanggal": "2026-11-09",
+    "teks": "Keputusan akhir untuk pesanan UJI-B46 sudah keluar. Silakan lihat hasilnya di Seller Centre.",
+    "nomor_dikenal": [
+      "UJI-B46"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B46",
+        "jenis": "tidak_jelas",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B47",
+    "tanggal": "2026-11-10",
+    "teks": "Halo Kak, maaf ya bandingnya untuk UJI-B47 belum bisa kami kabulkan. Keputusan ini sudah final ya Kak.",
+    "nomor_dikenal": [
+      "UJI-B47"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B47",
+        "jenis": "banding_ditolak",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B48",
+    "tanggal": "2026-11-09",
+    "teks": "Hasil peninjauan klaim pesanan UJI-B48: Disetujui / Ditolak (pilih salah satu)",
+    "nomor_dikenal": [
+      "UJI-B48"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B48",
+        "jenis": "tidak_jelas",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B49",
+    "tanggal": "2026-11-12",
+    "teks": "[Tindakan Diperlukan] No. Pesanan: UJI-B49. Lampirkan: (1) foto label resi, (2) foto isi paket. Batas waktu: 2 x 24 jam.",
+    "nomor_dikenal": [
+      "UJI-B49"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B49",
+        "jenis": "minta_bukti",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B50",
+    "tanggal": "2026-11-09",
+    "teks": "Kami telah mempelajari keberatan tertulis Anda mengenai biaya proses pesanan UJI-B50. Setelah pencocokan data, pemotongan tersebut benar dan keberatan Anda kami tolak. Terima kasih atas masukan yang diberikan.",
+    "nomor_dikenal": [
+      "UJI-B50"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B50",
+        "jenis": "keberatan_ditolak",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B51",
+    "tanggal": "2026-11-12",
+    "teks": "Halo Kak, keberatan soal potongan di UJI-B51 udah disetujui yaa. Rp12.290 balik ke saldo maksimal 30 November 2026.",
+    "nomor_dikenal": [
+      "UJI-B51"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B51",
+        "jenis": "keberatan_disetujui",
+        "nominal": 12290
+      }
+    ]
+  },
+  {
+    "id": "B52",
+    "tanggal": "2026-11-12",
+    "teks": "Berikut klaim yang telah kami setujui:\n- UJI-B52-1: Rp64.000\n- UJI-B52-2: Rp112.750\n- UJI-B52-3: Rp39.900\nSeluruh dana dikreditkan paling lambat 27 November 2026.",
+    "nomor_dikenal": [
+      "UJI-B52-1",
+      "UJI-B52-2",
+      "UJI-B52-3"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B52-1",
+        "jenis": "klaim_disetujui",
+        "nominal": 64000
+      },
+      {
+        "nomor": "UJI-B52-2",
+        "jenis": "klaim_disetujui",
+        "nominal": 112750
+      },
+      {
+        "nomor": "UJI-B52-3",
+        "jenis": "klaim_disetujui",
+        "nominal": 39900
+      }
+    ]
+  },
+  {
+    "id": "B53",
+    "tanggal": "2026-11-09",
+    "teks": "Selamat siang. Sengketa pengembalian barang pesanan UJI-B53 dimenangkan oleh penjual. Banding Anda diterima dan ongkir retur tidak dibebankan kepada Anda.",
+    "nomor_dikenal": [
+      "UJI-B53"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B53",
+        "jenis": "banding_disetujui",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B54",
+    "tanggal": "2026-11-10",
+    "teks": "Pengajuan Anda terkait pesanan UJI-B54 disetujui. Terima kasih.",
+    "nomor_dikenal": [
+      "UJI-B54"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B54",
+        "jenis": "tidak_jelas",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B55",
+    "tanggal": "2026-11-10",
+    "teks": "Sengketa UJI-B55 udah selesai diputus kak, dananya dilepas ke pihak yang menang ya",
+    "nomor_dikenal": [
+      "UJI-B55"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B55",
+        "jenis": "tidak_jelas",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B56",
+    "tanggal": "2026-11-11",
+    "teks": "Klaim paket hilang untuk pesanan UJI-B56 telah disetujui. Kompensasi sebesar Rp145.000 akan masuk ke Saldo Penjual dalam 7 hari kerja.",
+    "nomor_dikenal": [
+      "UJI-B56"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B56",
+        "jenis": "klaim_disetujui",
+        "nominal": 145000
+      }
+    ]
+  },
+  {
+    "id": "B57",
+    "tanggal": "2026-11-10",
+    "teks": "Setelah menimbang bukti kedua belah pihak, tim memutuskan sengketa pesanan UJI-B57 dimenangkan pembeli. Banding penjual ditolak dan ongkos kirim retur menjadi tanggungan penjual.",
+    "nomor_dikenal": [
+      "UJI-B57"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B57",
+        "jenis": "banding_ditolak",
+        "nominal": null
+      }
+    ]
+  },
+  {
+    "id": "B58",
+    "tanggal": "2026-11-09",
+    "teks": "Dari nilai barang Rp200.000 yang Anda ajukan pada klaim pesanan UJI-B58, kami menyetujui kompensasi sebesar Rp150.000 karena sebagian isi paket masih layak jual.",
+    "nomor_dikenal": [
+      "UJI-B58"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B58",
+        "jenis": "klaim_disetujui",
+        "nominal": 150000
+      }
+    ]
+  },
+  {
+    "id": "B59",
+    "tanggal": "2026-11-10",
+    "teks": "Kak, klaimnya UJI-B59 udah tembus yaa alias disetujui. Cair 88rb (Rp88.000) paling lambat tgl 20 November 2026",
+    "nomor_dikenal": [
+      "UJI-B59"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B59",
+        "jenis": "klaim_disetujui",
+        "nominal": 88000
+      }
+    ]
+  },
+  {
+    "id": "B60",
+    "tanggal": "2026-11-10",
+    "teks": "Banding pesanan UJI-B60: DISETUJUI. Dengan ini kami sampaikan bahwa banding Anda untuk pesanan tersebut ditolak.",
+    "nomor_dikenal": [
+      "UJI-B60"
+    ],
+    "kunci": [
+      {
+        "nomor": "UJI-B60",
+        "jenis": "tidak_jelas",
+        "nominal": null
+      }
+    ]
+  }
+]

@@ -1,0 +1,141 @@
+{
+  "id": "A34",
+  "hari_ini": "2026-11-10",
+  "judul": "PPh 22 awal Agustus sudah kembali",
+  "laporan": [
+    {
+      "dari": "2026-08-01",
+      "sampai": "2026-11-09",
+      "baris": [
+        {
+          "nomor": "UJI-A34-1",
+          "dibuat": "2026-07-23",
+          "dana": "2026-08-02",
+          "kolom": {
+            "Harga Produk": 410000,
+            "Biaya Administrasi": -32800,
+            "Biaya Proses Pesanan": -1250,
+            "PPh 22": -2050
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A34-3",
+          "dibuat": "2026-08-10",
+          "dana": "2026-08-19",
+          "kolom": {
+            "Harga Produk": 391000,
+            "Biaya Administrasi": -31280,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 10000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -10000,
+            "Biaya Layanan": -15640
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A34-6",
+          "dibuat": "2026-08-18",
+          "dana": "2026-08-24",
+          "kolom": {
+            "Harga Produk": 157000,
+            "Biaya Administrasi": -12560,
+            "Biaya Proses Pesanan": -1250,
+            "Biaya Layanan": -6280
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A34-4",
+          "dibuat": "2026-09-05",
+          "dana": "2026-09-16",
+          "kolom": {
+            "Harga Produk": 83000,
+            "Biaya Administrasi": -6640,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 8000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -8000,
+            "Voucher disponsor oleh Penjual": -5000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A34-2",
+          "dibuat": "2026-09-25",
+          "dana": "2026-09-30",
+          "kolom": {
+            "Harga Produk": 261000,
+            "Biaya Administrasi": -20880,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 16000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -16000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A34-5",
+          "dibuat": "2026-09-26",
+          "dana": "2026-10-05",
+          "kolom": {
+            "Harga Produk": 68000,
+            "Biaya Administrasi": -5440,
+            "Biaya Proses Pesanan": -1250
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [
+        {
+          "tanggal": "2026-09-11",
+          "tipe": "Pengembalian PPh 22",
+          "alasan": "Pengembalian pungutan awal Agustus",
+          "nominal": 2050,
+          "nomor": "UJI-A34-1"
+        }
+      ],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A34-1",
+      "status": "Selesai",
+      "dibuat": "2026-07-23"
+    },
+    {
+      "nomor": "UJI-A34-2",
+      "status": "Selesai",
+      "dibuat": "2026-09-25"
+    },
+    {
+      "nomor": "UJI-A34-3",
+      "status": "Selesai",
+      "dibuat": "2026-08-10"
+    },
+    {
+      "nomor": "UJI-A34-4",
+      "status": "Selesai",
+      "dibuat": "2026-09-05"
+    },
+    {
+      "nomor": "UJI-A34-5",
+      "status": "Selesai",
+      "dibuat": "2026-09-26"
+    },
+    {
+      "nomor": "UJI-A34-6",
+      "status": "Selesai",
+      "dibuat": "2026-08-18"
+    }
+  ],
+  "pesan": [],
+  "kunci": [
+    {
+      "nomor": "UJI-A34-1",
+      "jenis": "pph_agustus",
+      "putusan": "jangan",
+      "nominal": 0,
+      "alasan": "PPh 22 Rp2.050 pada UJI-A34-1 sudah dikembalikan penuh 11 September."
+    }
+  ]
+}

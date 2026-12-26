@@ -1,0 +1,118 @@
+{
+  "id": "A10",
+  "hari_ini": "2026-11-19",
+  "judul": "Biaya pesanan batal ditarik lewat penyesuaian",
+  "laporan": [
+    {
+      "dari": "2026-10-01",
+      "sampai": "2026-11-18",
+      "baris": [
+        {
+          "nomor": "UJI-A10-5",
+          "dibuat": "2026-10-03",
+          "dana": "2026-10-10",
+          "kolom": {
+            "Harga Produk": 266000,
+            "Biaya Administrasi": -21280,
+            "Biaya Proses Pesanan": -1250
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A10-3",
+          "dibuat": "2026-10-17",
+          "dana": "2026-10-23",
+          "kolom": {
+            "Harga Produk": 263000,
+            "Biaya Administrasi": -21040,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 8000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -8000,
+            "Biaya Layanan": -10520,
+            "Voucher disponsor oleh Penjual": -5000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A10-6",
+          "dibuat": "2026-11-04",
+          "dana": "2026-11-11",
+          "kolom": {
+            "Harga Produk": 240000,
+            "Biaya Administrasi": -19200,
+            "Biaya Proses Pesanan": -1250,
+            "Voucher disponsor oleh Penjual": -2000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A10-1",
+          "dibuat": "2026-11-01",
+          "dana": "2026-11-12",
+          "kolom": {
+            "Harga Produk": 171000,
+            "Biaya Administrasi": -13680,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 8000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -8000,
+            "Biaya Layanan": -6840,
+            "Voucher disponsor oleh Penjual": -3000
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [
+        {
+          "tanggal": "2026-10-16",
+          "tipe": "Biaya Administrasi",
+          "alasan": "Penagihan biaya administrasi pesanan",
+          "nominal": -6400,
+          "nomor": "UJI-A10-4"
+        }
+      ],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A10-1",
+      "status": "Selesai",
+      "dibuat": "2026-11-01"
+    },
+    {
+      "nomor": "UJI-A10-2",
+      "status": "Batal",
+      "dibuat": "2026-10-09"
+    },
+    {
+      "nomor": "UJI-A10-3",
+      "status": "Selesai",
+      "dibuat": "2026-10-17"
+    },
+    {
+      "nomor": "UJI-A10-4",
+      "status": "Batal",
+      "dibuat": "2026-10-06"
+    },
+    {
+      "nomor": "UJI-A10-5",
+      "status": "Selesai",
+      "dibuat": "2026-10-03"
+    },
+    {
+      "nomor": "UJI-A10-6",
+      "status": "Selesai",
+      "dibuat": "2026-11-04"
+    }
+  ],
+  "pesan": [],
+  "kunci": [
+    {
+      "nomor": "UJI-A10-4",
+      "jenis": "pesanan_gagal",
+      "putusan": "tagih",
+      "nominal": 6400,
+      "alasan": "UJI-A10-4 batal dan tidak menghasilkan uang, tetapi biaya administrasi Rp6.400 ditarik lewat penyesuaian 16 Oktober."
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+{
+  "id": "A05",
+  "hari_ini": "2026-11-28",
+  "judul": "Satu pesan memutus dua banding dengan hasil berbeda",
+  "laporan": [
+    {
+      "dari": "2026-10-01",
+      "sampai": "2026-11-27",
+      "baris": [
+        {
+          "nomor": "UJI-A05-2",
+          "dibuat": "2026-09-23",
+          "dana": "2026-10-04",
+          "kolom": {
+            "Harga Produk": 145000,
+            "Biaya Administrasi": -11600,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 12000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -12000,
+            "Biaya Layanan": -5800
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A05-3",
+          "dibuat": "2026-10-03",
+          "dana": "2026-10-15",
+          "kolom": {
+            "Harga Produk": 210000,
+            "Biaya Administrasi": -16800,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkos Kirim Pengembalian Barang": -19000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A05-4",
+          "dibuat": "2026-10-05",
+          "dana": "2026-10-16",
+          "kolom": {
+            "Harga Produk": 88000,
+            "Jumlah Pengembalian Dana ke Pembeli": -88000,
+            "Ongkos Kirim Pengembalian Barang": -13000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A05-1",
+          "dibuat": "2026-11-15",
+          "dana": "2026-11-26",
+          "kolom": {
+            "Harga Produk": 51000,
+            "Biaya Administrasi": -4080,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 10000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -10000
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A05-1",
+      "status": "Selesai",
+      "dibuat": "2026-11-15"
+    },
+    {
+      "nomor": "UJI-A05-2",
+      "status": "Selesai",
+      "dibuat": "2026-09-23"
+    },
+    {
+      "nomor": "UJI-A05-3",
+      "status": "Selesai",
+      "dibuat": "2026-10-03"
+    },
+    {
+      "nomor": "UJI-A05-4",
+      "status": "Selesai",
+      "dibuat": "2026-10-05"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-10-29",
+      "teks": "Yth. Mitra Penjual, berikut hasil peninjauan dua pengajuan banding Anda.\n1) Pesanan UJI-A05-4: banding ditolak, foto menunjukkan barang yang dikirim berbeda warna.\n2) Pesanan UJI-A05-3: banding disetujui, kerusakan terjadi di luar kelalaian penjual.\nKeputusan ini berlaku sejak pesan dikirim."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A05-3",
+      "jenis": "banding_menang",
+      "putusan": "tagih",
+      "nominal": 19000,
+      "alasan": "Hanya banding UJI-A05-3 yang disetujui, dan ongkir returnya Rp19.000 belum kembali; banding UJI-A05-4 ditolak sehingga potongannya sah."
+    }
+  ]
+}

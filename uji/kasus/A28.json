@@ -1,0 +1,84 @@
+{
+  "id": "A28",
+  "hari_ini": "2026-11-20",
+  "judul": "Banding baru diteruskan, belum diputuskan",
+  "laporan": [
+    {
+      "dari": "2026-10-15",
+      "sampai": "2026-11-19",
+      "baris": [
+        {
+          "nomor": "UJI-A28-1",
+          "dibuat": "2026-10-13",
+          "dana": "2026-10-24",
+          "kolom": {
+            "Harga Produk": 60000,
+            "Biaya Administrasi": -4800,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 12000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -12000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A28-2",
+          "dibuat": "2026-10-17",
+          "dana": "2026-10-30",
+          "kolom": {
+            "Harga Produk": 189000,
+            "Jumlah Pengembalian Dana ke Pembeli": -189000,
+            "Ongkos Kirim Pengembalian Barang": -16500
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A28-3",
+          "dibuat": "2026-11-06",
+          "dana": "2026-11-11",
+          "kolom": {
+            "Harga Produk": 40000,
+            "Biaya Administrasi": -3200,
+            "Biaya Proses Pesanan": -1250,
+            "Biaya Layanan": -1600,
+            "Voucher disponsor oleh Penjual": -2000
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A28-1",
+      "status": "Selesai",
+      "dibuat": "2026-10-13"
+    },
+    {
+      "nomor": "UJI-A28-2",
+      "status": "Selesai",
+      "dibuat": "2026-10-17"
+    },
+    {
+      "nomor": "UJI-A28-3",
+      "status": "Selesai",
+      "dibuat": "2026-11-06"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-11-13",
+      "teks": "Terima kasih atas kesabarannya. Banding pesanan UJI-A28-2 sudah kami teruskan ke tim terkait dan saat ini belum ada keputusan. Hasil peninjauan akan kami sampaikan paling lambat 4 Desember 2026."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A28-2",
+      "jenis": "banding_menang",
+      "putusan": "jangan",
+      "nominal": 0,
+      "alasan": "Banding UJI-A28-2 baru diteruskan ke tim terkait dan hasilnya baru dijanjikan 4 Desember, jadi belum waktunya menagih."
+    }
+  ]
+}

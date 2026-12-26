@@ -1,0 +1,100 @@
+{
+  "id": "A08",
+  "hari_ini": "2026-11-10",
+  "judul": "Dana kembali penuh ke pembeli, tiga biaya tetap ditarik",
+  "laporan": [
+    {
+      "dari": "2026-09-10",
+      "sampai": "2026-11-09",
+      "baris": [
+        {
+          "nomor": "UJI-A08-2",
+          "dibuat": "2026-09-14",
+          "dana": "2026-09-23",
+          "kolom": {
+            "Harga Produk": 37000,
+            "Biaya Administrasi": -2960,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 19000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -19000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A08-3",
+          "dibuat": "2026-09-16",
+          "dana": "2026-09-24",
+          "kolom": {
+            "Harga Produk": 201000,
+            "Biaya Administrasi": -16080,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 8000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -8000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A08-4",
+          "dibuat": "2026-09-12",
+          "dana": "2026-09-25",
+          "kolom": {
+            "Harga Produk": 178000,
+            "Jumlah Pengembalian Dana ke Pembeli": -178000,
+            "Biaya Administrasi": -14240,
+            "Biaya Proses Pesanan": -1250,
+            "Biaya Layanan": -7120
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A08-1",
+          "dibuat": "2026-10-11",
+          "dana": "2026-10-17",
+          "kolom": {
+            "Harga Produk": 352000,
+            "Biaya Administrasi": -28160,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 15000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -15000,
+            "Voucher disponsor oleh Penjual": -5000
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A08-1",
+      "status": "Selesai",
+      "dibuat": "2026-10-11"
+    },
+    {
+      "nomor": "UJI-A08-2",
+      "status": "Selesai",
+      "dibuat": "2026-09-14"
+    },
+    {
+      "nomor": "UJI-A08-3",
+      "status": "Selesai",
+      "dibuat": "2026-09-16"
+    },
+    {
+      "nomor": "UJI-A08-4",
+      "status": "Selesai",
+      "dibuat": "2026-09-12"
+    }
+  ],
+  "pesan": [],
+  "kunci": [
+    {
+      "nomor": "UJI-A08-4",
+      "jenis": "pesanan_gagal",
+      "putusan": "tagih",
+      "nominal": 22610,
+      "alasan": "Seluruh Rp178.000 pada UJI-A08-4 dikembalikan ke pembeli, tetapi tiga biaya sejumlah Rp22.610 tidak ikut dikembalikan."
+    }
+  ]
+}

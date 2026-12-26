@@ -1,0 +1,76 @@
+{
+  "id": "A15",
+  "hari_ini": "2026-11-26",
+  "judul": "Tanggal janji pencairan sudah lewat",
+  "laporan": [
+    {
+      "dari": "2026-10-01",
+      "sampai": "2026-11-25",
+      "baris": [
+        {
+          "nomor": "UJI-A15-1",
+          "dibuat": "2026-10-25",
+          "dana": "2026-11-01",
+          "kolom": {
+            "Harga Produk": 208000,
+            "Biaya Administrasi": -16640,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 18000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -18000,
+            "Voucher disponsor oleh Penjual": -5000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A15-2",
+          "dibuat": "2026-11-08",
+          "dana": "2026-11-17",
+          "kolom": {
+            "Harga Produk": 185000,
+            "Biaya Administrasi": -14800,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 11000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -11000,
+            "Biaya Layanan": -7400,
+            "Voucher disponsor oleh Penjual": -5000
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A15-1",
+      "status": "Selesai",
+      "dibuat": "2026-10-25"
+    },
+    {
+      "nomor": "UJI-A15-2",
+      "status": "Selesai",
+      "dibuat": "2026-11-08"
+    },
+    {
+      "nomor": "UJI-A15-3",
+      "status": "Batal",
+      "dibuat": "2026-10-02"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-10-19",
+      "teks": "Hai Kak, klaim barang rusak saat pengiriman utk pesanan UJI-A15-3 udah di-approve ya, nilainya Rp78.500. Cairnya paling lambat 31 Oktober 2026, langsung ke saldo. Ditunggu ya Kak!"
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A15-3",
+      "jenis": "klaim_belum_cair",
+      "putusan": "tagih",
+      "nominal": 78500,
+      "alasan": "Platform berjanji mencairkan Rp78.500 untuk UJI-A15-3 paling lambat 31 Oktober, dan sampai 25 November belum masuk."
+    }
+  ]
+}

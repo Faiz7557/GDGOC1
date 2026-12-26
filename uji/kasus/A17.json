@@ -1,0 +1,107 @@
+{
+  "id": "A17",
+  "hari_ini": "2026-11-23",
+  "judul": "Dua klaim disetujui, hanya satu yang cair",
+  "laporan": [
+    {
+      "dari": "2026-10-01",
+      "sampai": "2026-11-22",
+      "baris": [
+        {
+          "nomor": "UJI-A17-3",
+          "dibuat": "2026-09-21",
+          "dana": "2026-10-02",
+          "kolom": {
+            "Harga Produk": 416000,
+            "Biaya Administrasi": -33280,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 10000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -10000,
+            "Biaya Layanan": -16640,
+            "Voucher disponsor oleh Penjual": -5000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A17-2",
+          "dibuat": "2026-11-02",
+          "dana": "2026-11-11",
+          "kolom": {
+            "Harga Produk": 348000,
+            "Biaya Administrasi": -27840,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 19000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -19000,
+            "Voucher disponsor oleh Penjual": -3000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A17-5",
+          "dibuat": "2026-11-16",
+          "dana": "2026-11-22",
+          "kolom": {
+            "Harga Produk": 130000,
+            "Biaya Administrasi": -10400,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 15000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -15000
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [
+        {
+          "tanggal": "2026-10-22",
+          "tipe": "Kompensasi Barang Hilang",
+          "alasan": "Klaim barang hilang disetujui",
+          "nominal": 85000,
+          "nomor": "UJI-A17-4"
+        }
+      ],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A17-1",
+      "status": "Batal",
+      "dibuat": "2026-10-01"
+    },
+    {
+      "nomor": "UJI-A17-2",
+      "status": "Selesai",
+      "dibuat": "2026-11-02"
+    },
+    {
+      "nomor": "UJI-A17-3",
+      "status": "Selesai",
+      "dibuat": "2026-09-21"
+    },
+    {
+      "nomor": "UJI-A17-4",
+      "status": "Batal",
+      "dibuat": "2026-10-02"
+    },
+    {
+      "nomor": "UJI-A17-5",
+      "status": "Selesai",
+      "dibuat": "2026-11-16"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-10-15",
+      "teks": "Klaim berikut telah disetujui: pesanan UJI-A17-4 sebesar Rp85.000 dan pesanan UJI-A17-1 sebesar Rp120.000. Keduanya kami bayarkan paling lambat 30 Oktober 2026."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A17-1",
+      "jenis": "klaim_belum_cair",
+      "putusan": "tagih",
+      "nominal": 120000,
+      "alasan": "Klaim UJI-A17-4 Rp85.000 sudah cair, tetapi klaim UJI-A17-1 Rp120.000 belum masuk walau tenggatnya 30 Oktober."
+    }
+  ]
+}

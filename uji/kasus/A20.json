@@ -1,0 +1,109 @@
+{
+  "id": "A20",
+  "hari_ini": "2026-11-11",
+  "judul": "PPh 22 pesanan lain kembali, yang ini tidak",
+  "laporan": [
+    {
+      "dari": "2026-07-20",
+      "sampai": "2026-11-10",
+      "baris": [
+        {
+          "nomor": "UJI-A20-1",
+          "dibuat": "2026-07-25",
+          "dana": "2026-08-04",
+          "kolom": {
+            "Harga Produk": 200000,
+            "Biaya Administrasi": -16000,
+            "Biaya Proses Pesanan": -1250,
+            "PPh 22": -1000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A20-3",
+          "dibuat": "2026-07-27",
+          "dana": "2026-08-05",
+          "kolom": {
+            "Harga Produk": 750000,
+            "Biaya Administrasi": -60000,
+            "Biaya Proses Pesanan": -1250,
+            "PPh 22": -3750
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A20-4",
+          "dibuat": "2026-09-21",
+          "dana": "2026-09-26",
+          "kolom": {
+            "Harga Produk": 331000,
+            "Biaya Administrasi": -26480,
+            "Biaya Proses Pesanan": -1250
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A20-2",
+          "dibuat": "2026-10-11",
+          "dana": "2026-10-22",
+          "kolom": {
+            "Harga Produk": 133000,
+            "Biaya Administrasi": -10640,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 11000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -11000,
+            "Voucher disponsor oleh Penjual": -5000
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [
+        {
+          "tanggal": "2026-09-15",
+          "tipe": "Pengembalian PPh 22",
+          "alasan": "Pengembalian pungutan awal Agustus",
+          "nominal": 1000,
+          "nomor": "UJI-A20-1"
+        }
+      ],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A20-1",
+      "status": "Selesai",
+      "dibuat": "2026-07-25"
+    },
+    {
+      "nomor": "UJI-A20-2",
+      "status": "Selesai",
+      "dibuat": "2026-10-11"
+    },
+    {
+      "nomor": "UJI-A20-3",
+      "status": "Selesai",
+      "dibuat": "2026-07-27"
+    },
+    {
+      "nomor": "UJI-A20-4",
+      "status": "Selesai",
+      "dibuat": "2026-09-21"
+    },
+    {
+      "nomor": "UJI-A20-5",
+      "status": "Batal",
+      "dibuat": "2026-07-24"
+    }
+  ],
+  "pesan": [],
+  "kunci": [
+    {
+      "nomor": "UJI-A20-3",
+      "jenis": "pph_agustus",
+      "putusan": "tagih",
+      "nominal": 3750,
+      "alasan": "PPh 22 UJI-A20-1 sudah kembali, sedangkan Rp3.750 pada UJI-A20-3 yang cair 5 Agustus belum."
+    }
+  ]
+}

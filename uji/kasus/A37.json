@@ -1,0 +1,74 @@
+{
+  "id": "A37",
+  "hari_ini": "2026-11-30",
+  "judul": "Klaim disetujui sesudah laporan berakhir",
+  "laporan": [
+    {
+      "dari": "2026-10-01",
+      "sampai": "2026-11-05",
+      "baris": [
+        {
+          "nomor": "UJI-A37-3",
+          "dibuat": "2026-09-24",
+          "dana": "2026-10-04",
+          "kolom": {
+            "Harga Produk": 81000,
+            "Biaya Administrasi": -6480,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 13000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -13000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A37-2",
+          "dibuat": "2026-10-05",
+          "dana": "2026-10-10",
+          "kolom": {
+            "Harga Produk": 210000,
+            "Biaya Administrasi": -16800,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 8000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -8000,
+            "Voucher disponsor oleh Penjual": -3000
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A37-1",
+      "status": "Batal",
+      "dibuat": "2026-10-05"
+    },
+    {
+      "nomor": "UJI-A37-2",
+      "status": "Selesai",
+      "dibuat": "2026-10-05"
+    },
+    {
+      "nomor": "UJI-A37-3",
+      "status": "Selesai",
+      "dibuat": "2026-09-24"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-11-09",
+      "teks": "Klaim paket hilang untuk pesanan UJI-A37-1 disetujui, nilai kompensasi Rp176.000. Dana masuk ke Saldo Penjual paling lambat 16 November 2026."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A37-1",
+      "jenis": "klaim_belum_cair",
+      "putusan": "tanya",
+      "nominal": 176000,
+      "alasan": "Klaim UJI-A37-1 disetujui 9 November, tetapi laporan berhenti 5 November sehingga belum bisa dipastikan uangnya tidak masuk."
+    }
+  ]
+}

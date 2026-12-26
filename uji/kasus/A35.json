@@ -1,0 +1,94 @@
+{
+  "id": "A35",
+  "hari_ini": "2026-11-18",
+  "judul": "Selisih ongkir, bukti berat belum ada",
+  "laporan": [
+    {
+      "dari": "2026-10-20",
+      "sampai": "2026-11-17",
+      "baris": [
+        {
+          "nomor": "UJI-A35-1",
+          "dibuat": "2026-11-02",
+          "dana": "2026-11-11",
+          "kolom": {
+            "Harga Produk": 145000,
+            "Biaya Administrasi": -11600,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 9000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -33000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A35-3",
+          "dibuat": "2026-11-05",
+          "dana": "2026-11-12",
+          "kolom": {
+            "Harga Produk": 87000,
+            "Biaya Administrasi": -6960,
+            "Biaya Proses Pesanan": -1250,
+            "Biaya Layanan": -3480,
+            "Voucher disponsor oleh Penjual": -5000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A35-4",
+          "dibuat": "2026-11-06",
+          "dana": "2026-11-17",
+          "kolom": {
+            "Harga Produk": 223000,
+            "Biaya Administrasi": -17840,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 16000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -16000,
+            "Biaya Layanan": -8920
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": [
+        {
+          "nomor": "UJI-A35-1",
+          "estimasi": 9000,
+          "dibayar": 33000,
+          "alasan": "Perbedaan berat paket"
+        }
+      ]
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A35-1",
+      "status": "Selesai",
+      "dibuat": "2026-11-02"
+    },
+    {
+      "nomor": "UJI-A35-2",
+      "status": "Batal",
+      "dibuat": "2026-10-30"
+    },
+    {
+      "nomor": "UJI-A35-3",
+      "status": "Selesai",
+      "dibuat": "2026-11-05"
+    },
+    {
+      "nomor": "UJI-A35-4",
+      "status": "Selesai",
+      "dibuat": "2026-11-06"
+    }
+  ],
+  "pesan": [],
+  "kunci": [
+    {
+      "nomor": "UJI-A35-1",
+      "jenis": "selisih_ongkir",
+      "putusan": "tanya",
+      "nominal": 24000,
+      "alasan": "Ongkir UJI-A35-1 naik Rp24.000 dari estimasi dan masih dalam 30 hari, tetapi bukti berat paket dari penjual belum ada."
+    }
+  ]
+}

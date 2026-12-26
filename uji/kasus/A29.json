@@ -1,0 +1,93 @@
+{
+  "id": "A29",
+  "hari_ini": "2026-11-24",
+  "judul": "Klaim hilang baru diteruskan, belum disetujui",
+  "laporan": [
+    {
+      "dari": "2026-10-20",
+      "sampai": "2026-11-23",
+      "baris": [
+        {
+          "nomor": "UJI-A29-2",
+          "dibuat": "2026-11-08",
+          "dana": "2026-11-13",
+          "kolom": {
+            "Harga Produk": 232000,
+            "Biaya Administrasi": -18560,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 23000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -23000,
+            "Voucher disponsor oleh Penjual": -2000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A29-3",
+          "dibuat": "2026-11-09",
+          "dana": "2026-11-16",
+          "kolom": {
+            "Harga Produk": 373000,
+            "Biaya Administrasi": -29840,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 8000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -8000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A29-4",
+          "dibuat": "2026-11-11",
+          "dana": "2026-11-16",
+          "kolom": {
+            "Harga Produk": 62000,
+            "Biaya Administrasi": -4960,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 24000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -24000,
+            "Biaya Layanan": -2480
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A29-1",
+      "status": "Batal",
+      "dibuat": "2026-10-25"
+    },
+    {
+      "nomor": "UJI-A29-2",
+      "status": "Selesai",
+      "dibuat": "2026-11-08"
+    },
+    {
+      "nomor": "UJI-A29-3",
+      "status": "Selesai",
+      "dibuat": "2026-11-09"
+    },
+    {
+      "nomor": "UJI-A29-4",
+      "status": "Selesai",
+      "dibuat": "2026-11-11"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-11-16",
+      "teks": "Siap Kak, laporan paket hilang pesanan UJI-A29-1 dengan nilai barang Rp165.000 sudah kami teruskan ke tim terkait ya. Pengecekan ke jasa kirim butuh waktu sampai 7 Desember 2026, nanti hasilnya kami kabari."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A29-1",
+      "jenis": "klaim_belum_cair",
+      "putusan": "jangan",
+      "nominal": 0,
+      "alasan": "Klaim UJI-A29-1 masih diperiksa sampai 7 Desember dan belum ada persetujuan, jadi belum ada uang yang bisa ditagih."
+    }
+  ]
+}

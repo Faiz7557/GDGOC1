@@ -1,0 +1,147 @@
+{
+  "id": "A23",
+  "hari_ini": "2026-11-13",
+  "judul": "Biaya pesanan batal sudah dikembalikan",
+  "laporan": [
+    {
+      "dari": "2026-10-01",
+      "sampai": "2026-11-12",
+      "baris": [
+        {
+          "nomor": "UJI-A23-2",
+          "dibuat": "2026-09-21",
+          "dana": "2026-10-02",
+          "kolom": {
+            "Harga Produk": 127000,
+            "Biaya Administrasi": -10160,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 8000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -8000,
+            "Biaya Layanan": -5080,
+            "Voucher disponsor oleh Penjual": -2000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A23-1",
+          "dibuat": "2026-10-03",
+          "dana": "2026-10-08",
+          "kolom": {
+            "Harga Produk": 138000,
+            "Jumlah Pengembalian Dana ke Pembeli": -138000,
+            "Biaya Administrasi": -11040,
+            "Biaya Proses Pesanan": -1250
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A23-6",
+          "dibuat": "2026-10-12",
+          "dana": "2026-10-17",
+          "kolom": {
+            "Harga Produk": 233000,
+            "Biaya Administrasi": -18640,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 14000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -14000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A23-3",
+          "dibuat": "2026-10-29",
+          "dana": "2026-11-03",
+          "kolom": {
+            "Harga Produk": 320000,
+            "Biaya Administrasi": -25600,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 16000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -16000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A23-5",
+          "dibuat": "2026-10-27",
+          "dana": "2026-11-03",
+          "kolom": {
+            "Harga Produk": 373000,
+            "Biaya Administrasi": -29840,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 14000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -14000,
+            "Biaya Layanan": -14920,
+            "Voucher disponsor oleh Penjual": -2000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A23-4",
+          "dibuat": "2026-10-25",
+          "dana": "2026-11-05",
+          "kolom": {
+            "Harga Produk": 281000,
+            "Biaya Administrasi": -22480,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 11000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -11000,
+            "Voucher disponsor oleh Penjual": -2000
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [
+        {
+          "tanggal": "2026-10-19",
+          "tipe": "Pengembalian Biaya",
+          "alasan": "Koreksi biaya pesanan batal",
+          "nominal": 12290,
+          "nomor": "UJI-A23-1"
+        }
+      ],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A23-1",
+      "status": "Batal",
+      "dibuat": "2026-10-03"
+    },
+    {
+      "nomor": "UJI-A23-2",
+      "status": "Selesai",
+      "dibuat": "2026-09-21"
+    },
+    {
+      "nomor": "UJI-A23-3",
+      "status": "Selesai",
+      "dibuat": "2026-10-29"
+    },
+    {
+      "nomor": "UJI-A23-4",
+      "status": "Selesai",
+      "dibuat": "2026-10-25"
+    },
+    {
+      "nomor": "UJI-A23-5",
+      "status": "Selesai",
+      "dibuat": "2026-10-27"
+    },
+    {
+      "nomor": "UJI-A23-6",
+      "status": "Selesai",
+      "dibuat": "2026-10-12"
+    }
+  ],
+  "pesan": [],
+  "kunci": [
+    {
+      "nomor": "UJI-A23-1",
+      "jenis": "pesanan_gagal",
+      "putusan": "jangan",
+      "nominal": 0,
+      "alasan": "Biaya Rp12.290 pada UJI-A23-1 sudah dikembalikan penuh lewat penyesuaian 19 Oktober."
+    }
+  ]
+}

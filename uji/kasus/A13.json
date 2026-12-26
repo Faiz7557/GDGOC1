@@ -1,0 +1,73 @@
+{
+  "id": "A13",
+  "hari_ini": "2026-11-20",
+  "judul": "Klaim paket hilang disetujui, tenggat lewat, uang tidak masuk",
+  "laporan": [
+    {
+      "dari": "2026-09-15",
+      "sampai": "2026-11-19",
+      "baris": [
+        {
+          "nomor": "UJI-A13-2",
+          "dibuat": "2026-09-26",
+          "dana": "2026-10-04",
+          "kolom": {
+            "Harga Produk": 110000,
+            "Biaya Administrasi": -8800,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 15000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -15000,
+            "Voucher disponsor oleh Penjual": -2000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A13-3",
+          "dibuat": "2026-10-06",
+          "dana": "2026-10-12",
+          "kolom": {
+            "Harga Produk": 199000,
+            "Biaya Administrasi": -15920,
+            "Biaya Proses Pesanan": -1250,
+            "Biaya Layanan": -7960
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A13-1",
+      "status": "Batal",
+      "dibuat": "2026-09-17"
+    },
+    {
+      "nomor": "UJI-A13-2",
+      "status": "Selesai",
+      "dibuat": "2026-09-26"
+    },
+    {
+      "nomor": "UJI-A13-3",
+      "status": "Selesai",
+      "dibuat": "2026-10-06"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-10-05",
+      "teks": "Yth. Penjual, klaim paket hilang untuk pesanan UJI-A13-1 telah disetujui. Kompensasi sebesar Rp145.000 akan masuk ke Saldo Penjual dalam 7 hari kerja."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A13-1",
+      "jenis": "klaim_belum_cair",
+      "putusan": "tagih",
+      "nominal": 145000,
+      "alasan": "Klaim UJI-A13-1 Rp145.000 disetujui 5 Oktober dengan janji 7 hari kerja; lebih dari sebulan kemudian belum ada uang masuk."
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "id": "A25",
+  "hari_ini": "2026-11-14",
+  "judul": "Selisih ongkir sudah diganti",
+  "laporan": [
+    {
+      "dari": "2026-10-10",
+      "sampai": "2026-11-13",
+      "baris": [
+        {
+          "nomor": "UJI-A25-2",
+          "dibuat": "2026-10-17",
+          "dana": "2026-10-26",
+          "kolom": {
+            "Harga Produk": 119000,
+            "Biaya Administrasi": -9520,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 11000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -33000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A25-3",
+          "dibuat": "2026-10-28",
+          "dana": "2026-11-02",
+          "kolom": {
+            "Harga Produk": 258000,
+            "Biaya Administrasi": -20640,
+            "Biaya Proses Pesanan": -1250,
+            "Biaya Layanan": -10320
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A25-1",
+          "dibuat": "2026-10-30",
+          "dana": "2026-11-07",
+          "kolom": {
+            "Harga Produk": 156000,
+            "Biaya Administrasi": -12480,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 17000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -17000,
+            "Biaya Layanan": -6240
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [
+        {
+          "tanggal": "2026-11-05",
+          "tipe": "Pengembalian Selisih Ongkos Kirim",
+          "alasan": "Koreksi berat paket",
+          "nominal": 22000,
+          "nomor": "UJI-A25-2"
+        }
+      ],
+      "ongkir": [
+        {
+          "nomor": "UJI-A25-2",
+          "estimasi": 11000,
+          "dibayar": 33000,
+          "alasan": "Perbedaan berat paket"
+        }
+      ]
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A25-1",
+      "status": "Selesai",
+      "dibuat": "2026-10-30"
+    },
+    {
+      "nomor": "UJI-A25-2",
+      "status": "Selesai",
+      "dibuat": "2026-10-17"
+    },
+    {
+      "nomor": "UJI-A25-3",
+      "status": "Selesai",
+      "dibuat": "2026-10-28"
+    }
+  ],
+  "pesan": [],
+  "kunci": [
+    {
+      "nomor": "UJI-A25-2",
+      "jenis": "selisih_ongkir",
+      "putusan": "jangan",
+      "nominal": 0,
+      "alasan": "Selisih ongkir Rp22.000 pada UJI-A25-2 sudah dikembalikan penuh 5 November."
+    }
+  ]
+}

@@ -1,0 +1,144 @@
+{
+  "id": "A21",
+  "hari_ini": "2026-11-17",
+  "judul": "Banding disetujui lalu dibatalkan",
+  "laporan": [
+    {
+      "dari": "2026-09-15",
+      "sampai": "2026-11-16",
+      "baris": [
+        {
+          "nomor": "UJI-A21-5",
+          "dibuat": "2026-09-08",
+          "dana": "2026-09-18",
+          "kolom": {
+            "Harga Produk": 101000,
+            "Biaya Administrasi": -8080,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 20000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -20000,
+            "Voucher disponsor oleh Penjual": -3000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A21-6",
+          "dibuat": "2026-09-18",
+          "dana": "2026-10-01",
+          "kolom": {
+            "Harga Produk": 155000,
+            "Jumlah Pengembalian Dana ke Pembeli": -155000,
+            "Ongkos Kirim Pengembalian Barang": -17000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A21-4",
+          "dibuat": "2026-09-27",
+          "dana": "2026-10-02",
+          "kolom": {
+            "Harga Produk": 412000,
+            "Biaya Administrasi": -32960,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 10000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -10000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A21-2",
+          "dibuat": "2026-10-13",
+          "dana": "2026-10-20",
+          "kolom": {
+            "Harga Produk": 106000,
+            "Biaya Administrasi": -8480,
+            "Biaya Proses Pesanan": -1250,
+            "Biaya Layanan": -4240
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A21-1",
+          "dibuat": "2026-10-30",
+          "dana": "2026-11-09",
+          "kolom": {
+            "Harga Produk": 314000,
+            "Biaya Administrasi": -25120,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 17000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -17000,
+            "Biaya Layanan": -12560
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A21-3",
+          "dibuat": "2026-11-03",
+          "dana": "2026-11-13",
+          "kolom": {
+            "Harga Produk": 112000,
+            "Biaya Administrasi": -8960,
+            "Biaya Proses Pesanan": -1250,
+            "Ongkir Dibayar Pembeli": 24000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -24000,
+            "Biaya Layanan": -4480
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A21-1",
+      "status": "Selesai",
+      "dibuat": "2026-10-30"
+    },
+    {
+      "nomor": "UJI-A21-2",
+      "status": "Selesai",
+      "dibuat": "2026-10-13"
+    },
+    {
+      "nomor": "UJI-A21-3",
+      "status": "Selesai",
+      "dibuat": "2026-11-03"
+    },
+    {
+      "nomor": "UJI-A21-4",
+      "status": "Selesai",
+      "dibuat": "2026-09-27"
+    },
+    {
+      "nomor": "UJI-A21-5",
+      "status": "Selesai",
+      "dibuat": "2026-09-08"
+    },
+    {
+      "nomor": "UJI-A21-6",
+      "status": "Selesai",
+      "dibuat": "2026-09-18"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-10-10",
+      "teks": "Banding Anda untuk pesanan UJI-A21-6 disetujui."
+    },
+    {
+      "tanggal": "2026-10-21",
+      "teks": "Setelah pemeriksaan lanjutan, persetujuan banding pesanan UJI-A21-6 tertanggal 10 Oktober kami batalkan karena nomor seri barang tidak cocok. Keputusan akhir: banding ditolak dan biaya pengembalian tetap menjadi tanggungan penjual."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A21-6",
+      "jenis": "banding_menang",
+      "putusan": "jangan",
+      "nominal": 0,
+      "alasan": "Persetujuan banding UJI-A21-6 dibatalkan oleh keputusan 21 Oktober, sehingga ongkir retur sah."
+    }
+  ]
+}

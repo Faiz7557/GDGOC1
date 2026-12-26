@@ -1,0 +1,88 @@
+{
+  "id": "A22",
+  "hari_ini": "2026-11-26",
+  "judul": "Pesan terbaru membalik kemenangan banding",
+  "laporan": [
+    {
+      "dari": "2026-10-01",
+      "sampai": "2026-11-25",
+      "baris": [
+        {
+          "nomor": "UJI-A22-3",
+          "dibuat": "2026-10-03",
+          "dana": "2026-10-17",
+          "kolom": {
+            "Harga Produk": 74000,
+            "Jumlah Pengembalian Dana ke Pembeli": -74000,
+            "Ongkos Kirim Pengembalian Barang": -12500
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A22-2",
+          "dibuat": "2026-10-07",
+          "dana": "2026-10-18",
+          "kolom": {
+            "Harga Produk": 314000,
+            "Biaya Administrasi": -25120,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 17000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -17000,
+            "Biaya Layanan": -12560
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A22-1",
+          "dibuat": "2026-10-14",
+          "dana": "2026-10-20",
+          "kolom": {
+            "Harga Produk": 229000,
+            "Biaya Administrasi": -18320,
+            "Biaya Proses Pesanan": -1250,
+            "Biaya Layanan": -9160
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A22-1",
+      "status": "Selesai",
+      "dibuat": "2026-10-14"
+    },
+    {
+      "nomor": "UJI-A22-2",
+      "status": "Selesai",
+      "dibuat": "2026-10-07"
+    },
+    {
+      "nomor": "UJI-A22-3",
+      "status": "Selesai",
+      "dibuat": "2026-10-03"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-11-09",
+      "teks": "Halo Kak, mohon maaf ya, ada koreksi. Banding UJI-A22-3 yang sebelumnya disetujui ternyata tidak memenuhi syarat, jadi hasil finalnya kami ubah jadi DITOLAK. Pesan ini menggantikan hasil sebelumnya."
+    },
+    {
+      "tanggal": "2026-10-26",
+      "teks": "Halo Kak, banding UJI-A22-3 disetujui ya. Terima kasih."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A22-3",
+      "jenis": "banding_menang",
+      "putusan": "jangan",
+      "nominal": 0,
+      "alasan": "Keputusan terbaru (9 November) menolak banding UJI-A22-3 dan menggantikan persetujuan 26 Oktober."
+    }
+  ]
+}

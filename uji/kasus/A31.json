@@ -1,0 +1,98 @@
+{
+  "id": "A31",
+  "hari_ini": "2026-11-20",
+  "judul": "Klaim disetujui, masih dalam 14 hari kerja",
+  "laporan": [
+    {
+      "dari": "2026-10-10",
+      "sampai": "2026-11-19",
+      "baris": [
+        {
+          "nomor": "UJI-A31-1",
+          "dibuat": "2026-10-03",
+          "dana": "2026-10-14",
+          "kolom": {
+            "Harga Produk": 402000,
+            "Biaya Administrasi": -32160,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 18000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -18000,
+            "Biaya Layanan": -16080,
+            "Voucher disponsor oleh Penjual": -2000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A31-5",
+          "dibuat": "2026-10-09",
+          "dana": "2026-10-14",
+          "kolom": {
+            "Harga Produk": 242000,
+            "Biaya Administrasi": -19360,
+            "Biaya Proses Pesanan": -1250,
+            "Gratis Ongkir dari Shopee": 15000,
+            "Ongkos Kirim yang Dibayarkan ke Jasa Kirim": -15000,
+            "Voucher disponsor oleh Penjual": -3000
+          },
+          "kompensasi": null
+        },
+        {
+          "nomor": "UJI-A31-4",
+          "dibuat": "2026-11-02",
+          "dana": "2026-11-07",
+          "kolom": {
+            "Harga Produk": 307000,
+            "Biaya Administrasi": -24560,
+            "Biaya Proses Pesanan": -1250,
+            "Biaya Layanan": -12280
+          },
+          "kompensasi": null
+        }
+      ],
+      "penyesuaian": [],
+      "ongkir": []
+    }
+  ],
+  "pesanan": [
+    {
+      "nomor": "UJI-A31-1",
+      "status": "Selesai",
+      "dibuat": "2026-10-03"
+    },
+    {
+      "nomor": "UJI-A31-2",
+      "status": "Batal",
+      "dibuat": "2026-10-16"
+    },
+    {
+      "nomor": "UJI-A31-3",
+      "status": "Batal",
+      "dibuat": "2026-10-19"
+    },
+    {
+      "nomor": "UJI-A31-4",
+      "status": "Selesai",
+      "dibuat": "2026-11-02"
+    },
+    {
+      "nomor": "UJI-A31-5",
+      "status": "Selesai",
+      "dibuat": "2026-10-09"
+    }
+  ],
+  "pesan": [
+    {
+      "tanggal": "2026-11-11",
+      "teks": "Yth. Penjual, klaim atas pesanan UJI-A31-2 kami setujui sebesar Rp97.000. Pencairan ke Saldo Penjual membutuhkan waktu maksimal 14 hari kerja sejak pesan ini dikirim."
+    }
+  ],
+  "kunci": [
+    {
+      "nomor": "UJI-A31-2",
+      "jenis": "klaim_belum_cair",
+      "putusan": "jangan",
+      "nominal": 0,
+      "alasan": "Klaim UJI-A31-2 disetujui 11 November dengan janji 14 hari kerja; baru 7 hari kerja berjalan."
+    }
+  ]
+}
