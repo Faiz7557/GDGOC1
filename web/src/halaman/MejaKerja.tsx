@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { DaftarKasus, tulisTanggal } from '../bagian/DaftarKasus'
 import { JejakAgen } from '../bagian/JejakAgen'
 import { Rupiah } from '../bagian/Rupiah'
@@ -20,7 +20,6 @@ type Props = {
 export function MejaKerja({ data, sibuk, ulang, hapus, jalankan, muatUlang, gagal }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const menu = useRef<HTMLDetailsElement>(null)
-  const [pesan, setPesan] = useState('')
   const tutupMenu = () => {
     menu.current!.open = false
     menu.current!.querySelector('summary')!.focus()
@@ -71,7 +70,7 @@ export function MejaKerja({ data, sibuk, ulang, hapus, jalankan, muatUlang, gaga
       </header>
 
       <main className="meja">
-        <p role="status">{sibuk ? 'Memproses…' : pesan}</p>
+        <p role="status">{sibuk && 'Memproses…'}</p>
         <h1 tabIndex={-1}>
           <span>Bisa ditagih sekarang</span>
           <span className="total" data-testid="bisa-ditagih">
@@ -126,9 +125,8 @@ export function MejaKerja({ data, sibuk, ulang, hapus, jalankan, muatUlang, gaga
                 sibuk={sibuk}
                 kerja={(aksi) =>
                   jalankan(async () => {
-                    const kabar = await aksi()
+                    await aksi()
                     await muatUlang()
-                    setPesan(typeof kabar === 'string' ? kabar : '')
                   })
                 }
               />

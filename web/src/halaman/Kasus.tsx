@@ -19,6 +19,11 @@ const JUDUL: Record<string, string> = {
   selisih_ongkir: 'Ongkir dipotong lebih besar dari perkiraan',
 }
 
+type Langkah = { nomor: number; judul: string; hasil: { teks?: string | null } }
+type Jejak = { jalan: string; nomor: number; teks: string }
+const SIBUK = 'AI masih bekerja, ditunggu dulu.'
+const barisJejak = (jalan: string, l: Langkah) => ({ jalan, nomor: l.nomor, teks: `${l.judul}. ${l.hasil.teks ?? ''}` })
+
 type Props = { id: string; data: Ringkasan; muatUlang: () => Promise<void>; gagal: (g: GalatApi) => void }
 
 export function Kasus({ id, data, muatUlang, gagal }: Props) {
@@ -33,7 +38,7 @@ export function Kasus({ id, data, muatUlang, gagal }: Props) {
   const jalanPeriksa = berjalanDi && berjalanDi.jenis !== 'kirim' ? berjalanDi.id : null
   const jalanId = jalanKirim ?? jalanBaru
   const henti = useRef(new AbortController())
-  const [jejak, setJejak] = useState<string[]>([])
+  const [jejak, setJejak] = useState<Jejak[]>([])
   const [alasanUntuk, setAlasanUntuk] = useState<'tutup' | 'buka'>('tutup')
   const dialog = useRef<HTMLDialogElement>(null)
   const berjalan = useRef(false)
@@ -96,14 +101,25 @@ export function Kasus({ id, data, muatUlang, gagal }: Props) {
     requestAnimationFrame(() => document.activeElement === document.body && judul.current?.focus({ preventScroll: true }))
   }
 
+  // Langkah yang tersimpan saat sambungan hilang hanya ada di riwayat server.
+  async function bacaJejak(jalan: string) {
+    const { langkah } = await api<{ langkah: Langkah[] }>('GET', `/jalan/${jalan}`)
+    setJejak((j) => [...j.filter((x) => x.jalan !== jalan), ...langkah.map((l) => barisJejak(jalan, l))])
+  }
+
   async function kirim(jalan: string) {
     setKabar('Mengirim…')
     let pesan = ''
     const hasil = await alir(jalan, (nama, isi) => {
-      if (nama === 'langkah') setJejak((j) => [...j, `${isi.judul}. ${isi.hasil.teks ?? ''}`])
+      if (nama === 'langkah')
+        setJejak((j) => [...j.filter((x) => x.jalan !== jalan || x.nomor !== isi.nomor), barisJejak(jalan, isi)])
       if (nama === 'galat') pesan = isi.pesan
+    }, undefined, (k) => {
+      setKabar(k === 'sibuk' ? SIBUK : 'Mengirim…')
+      if (k === 'sambung') bacaJejak(jalan).catch(() => {})
     })
     if (hasil === 'galat') setGalat(new GalatApi('kirim', pesan))
+    if (hasil === 'selesai') await bacaJejak(jalan)
   }
 
   const kabarKirim = (k: Detail) => (k.status === 'terkirim' ? 'Surat terkirim.' : 'Surat belum terkirim.')
@@ -135,11 +151,27 @@ export function Kasus({ id, data, muatUlang, gagal }: Props) {
           if (nama === 'galat') pesan = isi.pesan
         },
         sinyal,
+        (k) => k === 'sibuk' && setKabar(SIBUK),
       )
       if (sinyal.aborted) return
+      if (hasil === 'sibuk') throw new GalatApi('susun', 'AI masih bekerja. Coba lanjutkan sebentar lagi.')
       if (hasil !== 'selesai') throw new GalatApi('susun', pesan || 'Terputus sebelum surat selesai disusun.')
       return (k: Detail) =>
         k.surat ? 'Surat disusun.' : 'Pemeriksaan selesai, tetapi surat untuk kasus ini belum tersusun.'
+    })
+
+  // Lewat fetch, supaya galat server tidak tersimpan sebagai berkas.
+  const unduh = () =>
+    kerja(async () => {
+      const balasan = await fetch(`/api/kasus/${id}/berkas-sengketa`, { cache: 'no-store' }).catch(() => null)
+      if (!balasan?.ok) {
+        const isi = await balasan?.json().catch(() => null)
+        throw new GalatApi(isi?.kode ?? 'gangguan', isi?.pesan ?? 'Ada gangguan. Coba lagi.')
+      }
+      const url = URL.createObjectURL(await balasan.blob())
+      const nama = /filename="([^"]+)"/.exec(balasan.headers.get('content-disposition') ?? '')?.[1]
+      Object.assign(document.createElement('a'), { href: url, download: nama ?? 'berkas-sengketa.txt' }).click()
+      setTimeout(() => URL.revokeObjectURL(url))
     })
 
   const tanyaAlasan = (untuk: 'tutup' | 'buka') => {
@@ -234,8 +266,8 @@ export function Kasus({ id, data, muatUlang, gagal }: Props) {
             )}
             {jejak.length > 0 && (
               <ul role="list" aria-label="Jejak agen" className="jejak">
-                {jejak.map((j, i) => (
-                  <li key={i}>{j}</li>
+                {jejak.map((j) => (
+                  <li key={`${j.jalan} ${j.nomor}`}>{j.teks}</li>
                 ))}
               </ul>
             )}
@@ -257,9 +289,9 @@ export function Kasus({ id, data, muatUlang, gagal }: Props) {
             )}
             {(k.status === 'tanpa_jawaban' || k.status === 'ditolak_platform') && (
               <div className="sengketa">
-                <a className="tombol-unduh" href={`/api/kasus/${id}/berkas-sengketa`} download>
+                <button type="button" aria-disabled={sibuk} onClick={unduh}>
                   Unduh berkas sengketa
-                </a>
+                </button>
                 <p className="bantu">
                   Aplikasi tidak mengirim apa pun ke Kemendag. Berkas ini bukan nasihat hukum.
                 </p>

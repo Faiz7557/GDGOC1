@@ -1,17 +1,32 @@
-import { api } from '../api'
+import { useState } from 'react'
+import { api, GalatApi } from '../api'
 import type { Detail } from '../tipe'
 import { tulisTanggal } from './DaftarKasus'
 import type { Aksi } from './Surat'
 
 export function Simulasi({ k, sibuk, kerja }: Aksi & { k?: Detail }) {
-  const kirim = (rute: string, badan: object, kabar: string) =>
+  const [kabar, setKabar] = useState('')
+  const [galat, setGalat] = useState('')
+  // Hasil dan galatnya tampil di panel ini: kabar halaman ada jauh di atas tombolnya.
+  const jalankan = (aksi: () => Promise<string>) =>
     !sibuk &&
     kerja(async () => {
+      setKabar('')
+      setGalat('')
+      try {
+        setKabar(await aksi())
+      } catch (e) {
+        if ((e as GalatApi).kode === 'ruang_dihapus') throw e
+        setGalat((e as GalatApi).pesan)
+      }
+    })
+  const kirim = (rute: string, badan: object, kabar: string) =>
+    jalankan(async () => {
       await api('POST', `/simulasi/${rute}`, badan)
       return kabar
     })
   // PPh 22 tidak bernomor pesanan, jadi balasan tidak bisa dicocokkan kepadanya.
-  const bisaBalas = k?.nomor_pesanan && (k.status === 'terkirim' || k.status === 'tanpa_jawaban')
+  const bisaBalas = k?.nomor_pesanan && !k.pertanyaan && (k.status === 'terkirim' || k.status === 'tanpa_jawaban')
   const bisaCair = k && k.nominal !== null && ['terkirim', 'tanpa_jawaban', 'dijanjikan', 'menunggu'].includes(k.status)
 
   return (
@@ -21,9 +36,8 @@ export function Simulasi({ k, sibuk, kerja }: Aksi & { k?: Detail }) {
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          if (sibuk) return
           const hari = Number(new FormData(e.currentTarget).get('hari'))
-          kerja(async () => {
+          jalankan(async () => {
             const { hari_ini } = await api<{ hari_ini: string }>('POST', '/simulasi/maju', { hari_kerja: hari })
             return `Hari ini sekarang ${tulisTanggal(hari_ini)}.`
           })
@@ -62,6 +76,12 @@ export function Simulasi({ k, sibuk, kerja }: Aksi & { k?: Detail }) {
         >
           Cairkan dananya
         </button>
+      )}
+      <p role="status">{kabar}</p>
+      {galat && (
+        <p className="galat" role="alert">
+          {galat}
+        </p>
       )}
     </section>
   )
