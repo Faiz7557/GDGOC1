@@ -710,3 +710,75 @@ async fn kolom_terlalu_banyak_punya_pesan_sendiri() {
         "Kolomnya terlalu banyak. Unggah laporan asli dari Seller Centre tanpa kolom tambahan."
     );
 }
+
+/// Laporan asli terbesar yang diterima: 2.000 pesanan, dua baris SKU per pesanan, semua kolom.
+#[test]
+fn laporan_2000_pesanan_masih_diterima() {
+    let mut kepala = judul();
+    let tambahan: Vec<String> = (0..45).map(|i| format!("Biaya Lain {i}")).collect();
+    let mut baris = vec![];
+    for i in 0..2000 {
+        let nomor = f64::from(2_412_000_000u32 + i);
+        for _ in 0..3 {
+            let mut b = pesanan(A(nomor), 9000.0, 10000.0, -1000.0);
+            b.extend((0..45).map(|_| A(-12345.0)));
+            baris.push(b);
+        }
+    }
+    kepala.extend(
+        tambahan
+            .iter()
+            .map(|n| T(Box::leak(n.clone().into_boxed_str()))),
+    );
+    baris.insert(0, kepala);
+    let isi = buku(&[
+        ("Summary", vec![]),
+        ("Income", baris),
+        ("Adjustment", vec![]),
+    ]);
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&isi[..])).unwrap();
+    let dibuka: u64 = (0..zip.len())
+        .map(|i| zip.by_index_raw(i).unwrap().size())
+        .sum();
+    let mulai = std::time::Instant::now();
+    urai(&isi).unwrap();
+    eprintln!(
+        "2000 pesanan: {} byte, dibuka {dibuka} byte, {:?}",
+        isi.len(),
+        mulai.elapsed()
+    );
+}
+
+/// `n` sheet yang semuanya menunjuk satu berkas sheet berisi `mega` MB baris kosong.
+fn sheet_kembar(n: usize, mega: usize) -> Vec<u8> {
+    let nama: Vec<String> = (0..n).map(|i| format!("S{i}")).collect();
+    let banyak: Vec<_> = nama.iter().map(|n| (n.as_str(), vec![])).collect();
+    let mut isi = ganti_isi(&buku(&banyak), "xl/_rels/workbook.xml.rels", |mut xml| {
+        for i in 2..=n {
+            xml = xml.replace(&format!("sheet{i}.xml"), "sheet1.xml");
+        }
+        xml
+    });
+    isi = ganti_isi(&isi, "xl/worksheets/sheet1.xml", |xml| {
+        assert!(xml.contains("<sheetData/>"));
+        let kosong = "<row/>".repeat((mega << 20) / 6);
+        xml.replace("<sheetData/>", &format!("<sheetData>{kosong}</sheetData>"))
+    });
+    isi
+}
+
+#[test]
+fn sheet_kembar_ditolak_cepat() {
+    // 30 sheet ditolak dari jumlahnya; 10 sheet baru ditolak sesudah pembacaan ulangnya melewati
+    // batas, dan build uji (tanpa optimasi) membaca 30 MB dalam beberapa detik.
+    for (n, mega, batas) in [(30, 5, 2.0), (10, 5, 15.0)] {
+        let isi = sheet_kembar(n, mega);
+        assert!(isi.len() < 4 * 1024 * 1024);
+        let mulai = std::time::Instant::now();
+        let galat = urai(&isi).err();
+        let lama = mulai.elapsed();
+        eprintln!("{n} sheet kembar {mega} MB: {galat:?} {lama:?}");
+        assert_eq!(galat, Some(GalatLaporan::TerlaluBesar), "{n} sheet");
+        assert!(lama.as_secs_f64() < batas, "{lama:?}");
+    }
+}

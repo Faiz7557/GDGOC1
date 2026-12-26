@@ -15,6 +15,8 @@ const BATAS_RUANG: i64 = 300_000_000;
 const BATAS_PANGGILAN_HARIAN: i64 = 60;
 /// R46: percobaan AI penyelidik per jalan.
 pub(super) const MAKS_SELIDIK: i64 = 12;
+/// R62: per sidik alamat IP, supaya menghapus ruang tidak membuka jatah baru.
+const BATAS_ALAMAT_HARIAN: i64 = 150;
 // R32: Gemini 3 memakai paling banyak 1.120 token per gambar pada resolusi bawaan
 // (ai.google.dev/gemini-api/docs/media-resolution).
 const TOKEN_GAMBAR: i64 = 1_120;
@@ -120,18 +122,19 @@ async fn pesan(
 ) -> Result<i64, GalatOtak> {
     let coba = async {
         let mut tx = db.begin().await?;
-        let muat_ruang = sqlx::query(
-            "UPDATE ruang SET ai_nusd = ai_nusd + $1 WHERE id = $2 AND ai_nusd + $1 <= $3",
+        let baris: Option<Option<Vec<u8>>> = sqlx::query_scalar(
+            "UPDATE ruang SET ai_nusd = ai_nusd + $1 WHERE id = $2 AND ai_nusd + $1 <= $3
+             RETURNING sidik_alamat",
         )
         .bind(besar)
         .bind(ruang)
         .bind(BATAS_RUANG)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected()
-            == 1;
+        .fetch_optional(&mut *tx)
+        .await?;
+        let muat_ruang = baris.is_some();
+        let alamat = baris.flatten();
         // Sesudah UPDATE di atas, jadi baris ruang sudah terkunci saat dihitung.
-        let muat = muat_ruang
+        let mut muat = muat_ruang
             && (tujuan != "selidik"
                 || db::jalan::percobaan_selidik(&mut tx, ruang).await? < MAKS_SELIDIK)
             && sqlx::query_scalar::<_, i64>(
@@ -143,25 +146,43 @@ async fn pesan(
             .await?
                 < BATAS_PANGGILAN_HARIAN
             && sqlx::query(
-                "UPDATE anggaran_ai SET dipesan = dipesan + $1, dipesan_terakhir = now()
-                 WHERE terpakai + dipesan + $1 <= batas",
+                // Hari hanya maju: jam yang mundur tidak membuka anggaran baru.
+                "UPDATE anggaran_ai SET dipesan = dipesan + $1, dipesan_terakhir = now(),
+                   terpakai = CASE WHEN hari < h THEN 0 ELSE terpakai END,
+                   hari = GREATEST(hari, h)
+                 FROM (SELECT ((now() AT TIME ZONE 'UTC') - interval '8 hours')::date AS h) k
+                 WHERE CASE WHEN hari < h THEN 0 ELSE terpakai END + dipesan + $1 <= batas",
             )
             .bind(besar)
             .execute(&mut *tx)
             .await?
             .rows_affected()
                 == 1;
+        // Sesudah baris anggaran dikunci: ruang lain dari alamat yang sama antre di situ, jadi
+        // hitungannya tidak bisa dilompati panggilan bersamaan.
+        if muat && alamat.is_some() {
+            muat = sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM pemakaian_ai
+                 WHERE sidik_alamat = $1 AND dibuat > now() - interval '24 hours'",
+            )
+            .bind(&alamat)
+            .fetch_one(&mut *tx)
+            .await?
+                < BATAS_ALAMAT_HARIAN;
+        }
         if !muat {
             return Ok(None);
         }
         let nomor: i64 = sqlx::query_scalar(
             "INSERT INTO pemakaian_ai
-               (ruang_id, tujuan, model, token_masuk, token_cache, token_keluar, biaya, milidetik)
-             VALUES ($1, $2, $3, 0, 0, 0, 0, 0) RETURNING id",
+               (ruang_id, tujuan, model, token_masuk, token_cache, token_keluar, biaya, milidetik,
+                sidik_alamat)
+             VALUES ($1, $2, $3, 0, 0, 0, 0, 0, $4) RETURNING id",
         )
         .bind(ruang)
         .bind(tujuan)
         .bind(model)
+        .bind(&alamat)
         .fetch_one(&mut *tx)
         .await?;
         tx.commit().await?;

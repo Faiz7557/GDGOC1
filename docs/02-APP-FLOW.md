@@ -119,11 +119,14 @@ Selain panah di atas, penjual boleh memindahkan status apa pun ke `ditutup`, kec
 |  [ Coba dengan toko contoh ]   [ Pakai laporan saya ]         |
 |                                                               |
 |  Tanpa akun. Data dihapus otomatis setelah 24 jam.            |
-|  Pesan yang ambigu dibaca Gemini dari Google, paket gratis.   |
-|  Google boleh memakainya untuk memperbaiki produknya. Jangan  |
-|  tempel data pribadi pembeli.                                 |
+|  Semua pesan, gambar, dan rincian pesanan yang diperiksa      |
+|  dibaca Gemini dari Google, paket gratis. Google boleh        |
+|  memakainya untuk memperbaiki produknya. Jangan tempel data   |
+|  pribadi pembeli.                                             |
 +--------------------------------------------------------------+
 ```
+
+Dalam mode tanpa AI, kalimat tentang Gemini tidak ditampilkan. Bila cookie hilang di tengah alur, layar ini muncul lagi dengan penjelasan dan "Mulai lagi di bawah."
 
 ### 4.2 Meja kerja
 

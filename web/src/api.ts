@@ -7,6 +7,12 @@ export class GalatApi extends Error {
   }
 }
 
+export function galatDari(isi: any) {
+  // Cookie yang hilang ditangani sama dengan data yang dihapus: layar depan, lalu mulai lagi.
+  const kode = isi?.sesi_hilang ? 'ruang_dihapus' : (isi?.kode ?? 'gangguan')
+  return new GalatApi(kode, isi?.pesan ?? 'Ada gangguan. Coba lagi.')
+}
+
 export async function api<T>(metode: string, rute: string, badan?: unknown): Promise<T> {
   const json = badan !== undefined && !(badan instanceof FormData)
   let balasan: Response
@@ -23,7 +29,7 @@ export async function api<T>(metode: string, rute: string, badan?: unknown): Pro
   }
   const isi = await balasan.json().catch(() => null)
   if (!balasan.ok || isi === null) {
-    throw new GalatApi(isi?.kode ?? 'gangguan', isi?.pesan ?? 'Ada gangguan. Coba lagi.')
+    throw galatDari(isi)
   }
   return isi as T
 }

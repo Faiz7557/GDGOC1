@@ -1,13 +1,13 @@
-use crate::kalender::hari_ini_wib;
 use crate::{
     galat::Galat,
     laporan::{BarisSelisih, Laporan, Penghasilan, Peringatan, urai},
 };
-use chrono::{NaiveDate, Utc};
+use chrono::NaiveDate;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 const MAKS_PESANAN: usize = 2000;
@@ -49,13 +49,17 @@ impl Default for Pesanan {
 /// Mengantrekan semua penulisan data satu ruang, supaya dua unggahan atau dua pengisian
 /// toko contoh tidak saling menyela. Mengembalikan mode dan hari ini ruang, dibaca di bawah kunci.
 pub async fn kunci(tx: &mut PgConnection, ruang_id: Uuid) -> Result<(String, NaiveDate), Galat> {
-    let (mode, hari): (String, Option<NaiveDate>) =
-        sqlx::query_as("SELECT mode, hari_simulasi FROM ruang WHERE id = $1 FOR UPDATE")
-            .bind(ruang_id)
-            .fetch_optional(tx)
-            .await?
-            .ok_or(Galat::TidakAda)?;
-    Ok((mode, hari.unwrap_or_else(|| hari_ini_wib(Utc::now()))))
+    // Hari ini dari jam database, sama dengan stempel waktu lain: jam server aplikasi yang mundur
+    // tidak boleh menggeser tenggat.
+    let (mode, hari): (String, NaiveDate) = sqlx::query_as(
+        "SELECT mode, COALESCE(hari_simulasi, (now() AT TIME ZONE 'Asia/Jakarta')::date)
+         FROM ruang WHERE id = $1 FOR UPDATE",
+    )
+    .bind(ruang_id)
+    .fetch_optional(tx)
+    .await?
+    .ok_or(Galat::TidakAda)?;
+    Ok((mode, hari))
 }
 
 pub struct Berkas {
@@ -65,14 +69,20 @@ pub struct Berkas {
 
 /// Dipisah dari `simpan` supaya penguraian tidak menahan koneksi dan kunci ruang.
 pub async fn baca(isi: &[u8]) -> Result<Berkas, Galat> {
+    // Izin ikut pindah ke utas pengurai: ia tidak berhenti walau permintaannya dibatalkan.
+    static ANTRE: Semaphore = Semaphore::const_new(2);
+    let izin = ANTRE.acquire().await.map_err(|_| Galat::Gangguan)?;
     let salinan = isi.to_vec();
     // Mengurai itu kerja CPU; jangan menahan utas runtime.
-    let laporan = tokio::task::spawn_blocking(move || urai(&salinan))
-        .await
-        .map_err(|e| {
-            eprintln!("pengurai: {e}");
-            Galat::Gangguan
-        })??;
+    let laporan = tokio::task::spawn_blocking(move || {
+        let _izin = izin;
+        urai(&salinan)
+    })
+    .await
+    .map_err(|e| {
+        eprintln!("pengurai: {e}");
+        Galat::Gangguan
+    })??;
     Ok(Berkas {
         laporan,
         sidik: Sha256::digest(isi).into(),

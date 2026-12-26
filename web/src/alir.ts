@@ -1,4 +1,4 @@
-import { GalatApi } from './api'
+import { GalatApi, galatDari } from './api'
 
 export type HasilAlir = 'selesai' | 'galat' | 'putus' | 'sibuk'
 
@@ -34,8 +34,7 @@ export async function alir(
     try {
       const balasan = await fetch(`/api/jalan/${jalanId}/lanjut`, { method: 'POST', cache: 'no-store', signal: sinyal })
       if (!balasan.ok) {
-        const isi = await balasan.json().catch(() => null)
-        const galat = new GalatApi(isi?.kode ?? 'gangguan', isi?.pesan ?? 'Ada gangguan. Coba lagi.')
+        const galat = galatDari(await balasan.json().catch(() => null))
         if (galat.kode === 'ruang_dihapus') throw galat
         // Aliran sebelumnya masih memegang giliran, atau server sedang terganggu: coba lagi.
         sibuk = galat.kode === 'agen_sedang_jalan'

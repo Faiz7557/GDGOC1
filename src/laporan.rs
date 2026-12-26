@@ -1,12 +1,16 @@
 use crate::uang::{Rupiah, UangSalah};
 use calamine::{DataRef, ExcelDateTime, ExcelDateTimeType, Reader, Xlsx};
 use chrono::{Datelike, NaiveDate};
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::io::Cursor;
+use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::time::{Duration, Instant};
 
 const MAKS_BERKAS: usize = 4 * 1024 * 1024;
-const MAKS_DIBUKA: u64 = 100 * 1024 * 1024;
-const MAKS_SHEET: usize = 30;
+// Laporan 2.000 pesanan dengan 52 kolom terbuka sekitar 10 MB.
+const MAKS_DIBUKA: u64 = 30 * 1024 * 1024;
+const MAKS_SHEET: usize = 10;
+const MAKS_WAKTU: Duration = Duration::from_secs(5);
 const MAKS_PESANAN: usize = 2000;
 // Teks bersama bisa dirujuk berulang kali, jadi jumlah sel dan panjangnya dibatasi sendiri.
 const MAKS_SEL: usize = 500_000;
@@ -385,23 +389,65 @@ fn tolak_nomor(kode: &'static str, sheet: &str, baris: u32, catatan: &mut Catata
 
 /// Cukup memeriksa direktori: zip >= 9.10, yang juga dipakai calamine, menggagalkan pembacaan
 /// begitu isi melebihi ukuran yang diakui. Ukuran palsu karena itu tidak bisa membengkakkan memori.
-fn periksa_ukuran(isi: &[u8]) -> Result<(), GalatLaporan> {
+fn periksa_ukuran(isi: &[u8]) -> Result<HashMap<u64, u64>, GalatLaporan> {
     let rusak = |_| GalatLaporan::BukanXlsx;
     let mut zip = zip::ZipArchive::new(Cursor::new(isi)).map_err(rusak)?;
     let mut mengaku = 0u64;
+    let mut letak = HashMap::new();
     for i in 0..zip.len() {
-        mengaku = mengaku.saturating_add(zip.by_index_raw(i).map_err(rusak)?.size());
+        let entri = zip.by_index_raw(i).map_err(rusak)?;
+        mengaku = mengaku.saturating_add(entri.size());
+        if let Some(mulai) = entri.data_start() {
+            let ukuran = letak.entry(mulai).or_insert(0);
+            *ukuran = entri.size().max(*ukuran);
+        }
     }
     if mengaku > MAKS_DIBUKA {
         return Err(GalatLaporan::TerlaluBesar);
     }
-    Ok(())
+    Ok(letak)
+}
+
+/// Menagih ukuran terbuka tiap kali sebuah entri dibaca ulang: banyak sheet boleh menunjuk satu
+/// berkas, dan jumlah per entri zip tidak melihatnya.
+struct Hitung<'a> {
+    isi: Cursor<&'a [u8]>,
+    letak: HashMap<u64, u64>,
+    terbaca: &'a Cell<u64>,
+}
+
+impl Read for Hitung<'_> {
+    fn read(&mut self, ke: &mut [u8]) -> std::io::Result<usize> {
+        if let Some(ukuran) = self.letak.get(&self.isi.position()) {
+            self.terbaca.set(self.terbaca.get().saturating_add(*ukuran));
+            if self.terbaca.get() > MAKS_DIBUKA {
+                return Err(std::io::Error::other("melewati batas"));
+            }
+        }
+        self.isi.read(ke)
+    }
+}
+
+impl Seek for Hitung<'_> {
+    fn seek(&mut self, ke: SeekFrom) -> std::io::Result<u64> {
+        self.isi.seek(ke)
+    }
 }
 
 /// Dibaca sel demi sel: `worksheet_range` mengalokasikan seluruh persegi, termasuk sel kosong.
-fn baca_lembar(isi: &[u8]) -> Result<Vec<Lembar>, GalatLaporan> {
-    let rusak = |_| GalatLaporan::BukanXlsx;
-    let mut buku = Xlsx::new(Cursor::new(isi)).map_err(rusak)?;
+fn baca_lembar(isi: &[u8], letak: HashMap<u64, u64>) -> Result<Vec<Lembar>, GalatLaporan> {
+    let mulai = Instant::now();
+    let terbaca = Cell::new(0);
+    let rusak = || match terbaca.get() > MAKS_DIBUKA {
+        true => GalatLaporan::TerlaluBesar,
+        false => GalatLaporan::BukanXlsx,
+    };
+    let isi = Hitung {
+        isi: Cursor::new(isi),
+        letak,
+        terbaca: &terbaca,
+    };
+    let mut buku = Xlsx::new(isi).map_err(|_| rusak())?;
     let nama = buku.sheet_names();
     if nama.len() > MAKS_SHEET {
         return Err(GalatLaporan::TerlaluBesar);
@@ -411,9 +457,12 @@ fn baca_lembar(isi: &[u8]) -> Result<Vec<Lembar>, GalatLaporan> {
     let mut byte_teks = 0;
     let mut hasil = Vec::new();
     for nama in nama {
+        if mulai.elapsed() > MAKS_WAKTU {
+            return Err(GalatLaporan::TerlaluBesar);
+        }
         let mut baris = Baris::new();
-        let mut pembaca = buku.worksheet_cells_reader(&nama).map_err(rusak)?;
-        while let Some(sel) = pembaca.next_cell().map_err(rusak)? {
+        let mut pembaca = buku.worksheet_cells_reader(&nama).map_err(|_| rusak())?;
+        while let Some(sel) = pembaca.next_cell().map_err(|_| rusak())? {
             let (r, c) = sel.get_position();
             jumlah += 1;
             if jumlah > MAKS_SEL {
@@ -455,8 +504,8 @@ pub fn urai(isi: &[u8]) -> Result<Laporan, GalatLaporan> {
     if isi.len() > MAKS_BERKAS {
         return Err(GalatLaporan::TerlaluBesar);
     }
-    periksa_ukuran(isi)?;
-    let lembar = baca_lembar(isi)?;
+    let letak = periksa_ukuran(isi)?;
+    let lembar = baca_lembar(isi, letak)?;
     let penghasilan: Vec<&Lembar> = lembar
         .iter()
         .filter(|l| {

@@ -96,8 +96,9 @@ export function TempelPesan({ data, pesan, sibuk, kerja, peringatan }: Props) {
       <h2>Pesan</h2>
       <div className="kotak">
         <p className="peringatan" id="privasi">
-          Pesan yang ambigu dan gambar dibaca AI Gemini dari Google, paket gratis. Google boleh memakainya untuk
-          memperbaiki produknya. Jangan tempel data pribadi pembeli.
+          {data.mode_ai &&
+            'Semua pesan, gambar, dan rincian pesanan yang diperiksa dibaca Gemini dari Google, paket gratis. Google boleh memakainya untuk memperbaiki produknya. '}
+          Jangan tempel data pribadi pembeli.
         </p>
         <label>
           Tanggal pesan

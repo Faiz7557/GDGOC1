@@ -1,8 +1,13 @@
-use crate::{Keadaan, agen::anggaran, db, galat::Galat, kalender::hari_ini_wib, kasus};
+use crate::{
+    Keadaan, agen::anggaran, db, galat::Galat, kalender::hari_ini_wib, kasus,
+    rute::data::MAKS_BADAN,
+};
 use axum::{
     Json,
-    extract::{FromRequestParts, State},
-    http::{HeaderMap, header, request::Parts},
+    body::{Body, to_bytes},
+    extract::{FromRequestParts, Request, State},
+    http::{HeaderMap, StatusCode, header, request::Parts},
+    middleware::Next,
     response::{AppendHeaders, IntoResponse, Response},
 };
 use chrono::{NaiveDate, Utc};
@@ -97,6 +102,16 @@ fn dihapus() -> Response {
     (cookie("", 0), Galat::RuangDihapus).into_response()
 }
 
+// Tetap 404 `tidak_ada` (R13); penandanya supaya halaman menawarkan mulai lagi, bukan buntu.
+fn sesi_hilang() -> Response {
+    let isi = json!({
+        "kode": "tidak_ada",
+        "sesi_hilang": true,
+        "pesan": "Cookie di peramban ini hilang atau diblokir, jadi data tadi tidak bisa dibuka lagi.",
+    });
+    (StatusCode::NOT_FOUND, Json(isi)).into_response()
+}
+
 impl FromRequestParts<Keadaan> for Ruang {
     type Rejection = Response;
 
@@ -107,7 +122,7 @@ impl FromRequestParts<Keadaan> for Ruang {
         {
             Cari::Ada(b) => Ok(Ruang::from(&b)),
             Cari::Dihapus => Err(dihapus()),
-            Cari::TanpaCookie => Err(Galat::TidakAda.into_response()),
+            Cari::TanpaCookie => Err(sesi_hilang()),
         }
     }
 }
@@ -161,6 +176,39 @@ fn alamat<'a>(k: &Keadaan, header: &'a HeaderMap) -> &'a str {
         .unwrap_or("bersama")
 }
 
+/// R62: unggahan per sidik alamat IP per 24 jam.
+const BATAS_UNGGAH: i64 = 30 * 1024 * 1024;
+
+// Yang disimpan hanya sidiknya, bukan alamat IP.
+fn sidik_alamat(k: &Keadaan, header: &HeaderMap) -> [u8; 32] {
+    Sha256::digest(alamat(k, header)).into()
+}
+
+/// Menghitung byte yang benar-benar diterima, bukan `content-length` kiriman klien.
+pub async fn batas_unggah(State(k): State<Keadaan>, permintaan: Request, lanjut: Next) -> Response {
+    let tipe = permintaan.headers().get(header::CONTENT_TYPE);
+    if !tipe.is_some_and(|t| t.as_bytes().starts_with(b"multipart/")) {
+        return lanjut.run(permintaan).await;
+    }
+    let (kepala, badan) = permintaan.into_parts();
+    let Ok(badan) = to_bytes(badan, MAKS_BADAN).await else {
+        return Galat::BerkasTerlaluBesar.into_response();
+    };
+    let alamat = sidik_alamat(&k, &kepala.headers);
+    match db::ruang::catat_unggahan(&k.db, &alamat, badan.len() as i64, BATAS_UNGGAH).await {
+        Ok(true) => {
+            lanjut
+                .run(Request::from_parts(kepala, Body::from(badan)))
+                .await
+        }
+        Ok(false) => Galat::RuangPenuh(
+            "Unggahan dari jaringanmu sudah mencapai 30 MB dalam 24 jam. Coba lagi besok.",
+        )
+        .into_response(),
+        Err(e) => Galat::from(e).into_response(),
+    }
+}
+
 /// Membaca dan menyinkronkan lebih dulu, supaya angkanya mengikuti data dan hari ini (R4).
 async fn ringkasan(k: &Keadaan, b: &db::ruang::Baris) -> Result<Json<Value>, Galat> {
     let mut ruang = Ruang::from(b);
@@ -186,12 +234,13 @@ pub async fn lihat(State(k): State<Keadaan>, header: HeaderMap) -> Result<Respon
         Cari::Ada(b) => Ok(ringkasan(&k, &b).await?.into_response()),
         Cari::Dihapus => Ok(dihapus()),
         Cari::TanpaCookie => {
+            let sidik = sidik_alamat(&k, &header);
             let alamat = alamat(&k, &header);
             k.batas_ruang.catat(alamat)?;
             let mut acak = [0u8; 32];
             getrandom::fill(&mut acak).map_err(|_| Galat::Gangguan)?;
             let token: String = acak.iter().map(|b| format!("{b:02x}")).collect();
-            let b = db::ruang::buat(&k.db, &Sha256::digest(&token))
+            let b = db::ruang::buat(&k.db, &Sha256::digest(&token), &sidik)
                 .await
                 .inspect_err(|_| k.batas_ruang.batal(alamat))?;
             Ok((cookie(&token, UMUR_COOKIE), ringkasan(&k, &b).await?).into_response())

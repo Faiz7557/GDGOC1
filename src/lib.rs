@@ -91,6 +91,11 @@ pub fn aplikasi(k: Keadaan) -> Router {
         .route("/api/tugas/bersih", get(ruang::bersih))
         .fallback(async || Galat::TidakAda)
         .method_not_allowed_fallback(async || Galat::MetodeSalah)
+        // Di dalam `periksa_asal`: permintaan lintas asal tidak memakan jatah unggah.
+        .layer(middleware::from_fn_with_state(
+            k.clone(),
+            ruang::batas_unggah,
+        ))
         .layer(middleware::from_fn(periksa_asal))
         // Paling luar, supaya balasan galat juga membawa header ini.
         .layer(middleware::from_fn(header_keamanan))

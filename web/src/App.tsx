@@ -131,8 +131,10 @@ export function App() {
       </div>
       <p role="status">{sibuk ? 'Menyiapkan…' : ''}</p>
       <p className="catatan">
-        Tanpa akun. Data dihapus otomatis setelah 24 jam. Pesan yang ambigu dibaca Gemini dari Google, paket gratis.
-        Google boleh memakainya untuk memperbaiki produknya. Jangan tempel data pribadi pembeli.
+        Tanpa akun. Data dihapus otomatis setelah 24 jam.
+        {data?.mode_ai &&
+          ' Semua pesan, gambar, dan rincian pesanan yang diperiksa dibaca Gemini dari Google, paket gratis. Google boleh memakainya untuk memperbaiki produknya.'}{' '}
+        Jangan tempel data pribadi pembeli.
       </p>
     </main>
   )

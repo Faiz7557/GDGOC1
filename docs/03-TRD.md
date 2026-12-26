@@ -291,7 +291,7 @@ FBS Fee · PPh 22
 5. Tanggal: `2026-12-02 08:39`, `2026-12-02`, atau angka tanggal Excel.
 6. Baris pesanan dibedakan dari baris SKU lewat kolom jenis baris bila ada. Bila tidak ada, pesanan dengan lebih dari satu baris bertanggal sama hanya dibaca baris pertamanya bila angkanya sama dengan jumlah baris sesudahnya. Selain itu, seluruh baris dijumlahkan.
 7. Selisih antara jumlah komponen dan `Total Penghasilan` lebih dari Rp1 membuat `total_cocok = false`.
-8. Batas: 4 MB per berkas, 100 MB setelah dibuka dari kompresi, 2.000 pesanan, 30 sheet.
+8. Batas: 4 MB per berkas, 30 MB setelah dibuka dari kompresi (dihitung tiap kali dibaca), 2.000 pesanan, 10 sheet, 5 detik urai, 2 penguraian sekaligus, dan 30 MB unggahan per alamat IP per 24 jam.
 
 ## 8. API
 
@@ -426,10 +426,10 @@ Variabel lingkungan: `DATABASE_URL`, `GEMINI_API_KEY`, `MODEL_AI=gemini-3.5-flas
 |---|---|
 | Menebak data ruang lain | Token acak 256 bit di *cookie* `HttpOnly`, `Secure`, `SameSite=Lax`. Kunci asing gabungan. Data ruang lain dijawab 404 |
 | Permintaan palsu dari situs lain | Selain `GET`, header `Origin` harus sama dengan host |
-| Bom zip dan berkas raksasa | Jumlah ukuran asli di direktori zip dihitung sebelum dibuka |
+| Bom zip dan berkas raksasa | Jumlah ukuran asli di direktori zip dihitung sebelum dibuka, lalu dihitung lagi tiap entri dibaca |
 | Isi berkas atau pesan berisi HTML | React tidak pernah memakai `dangerouslySetInnerHTML`. Surat ditampilkan sebagai teks |
 | Instruksi jahat di pesan | Lihat AI Engineering bagian 7 |
-| Anggaran AI dihabiskan orang | Batas per ruang, batas total, dan maks. 30 ruang baru per jam per alamat IP |
+| Anggaran AI dihabiskan orang | Batas per ruang, 150 percobaan per sidik alamat IP per 24 jam (bertahan walau ruang dihapus), batas total per hari kuota Gemini (berganti 15.00 WIB), dan maks. 30 ruang baru per jam per alamat IP |
 | Data pribadi | Telepon dan email disamarkan. Berkas laporan tidak disimpan. Hapus otomatis 24 jam |
 | Rahasia bocor | Hanya di variabel Vercel. `.env` masuk `.gitignore`. Log tidak memuat teks pesan |
 

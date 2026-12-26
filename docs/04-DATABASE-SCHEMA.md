@@ -56,8 +56,11 @@ erDiagram
 | `peristiwa` | Riwayat status | Hanya bisa ditambah |
 | `jalan` | Satu pekerjaan agen | Maksimal satu yang aktif per ruang |
 | `langkah` | Satu langkah agen | Menyimpan item percakapan supaya bisa dilanjutkan |
-| `anggaran_ai` | Satu baris batas biaya | Biaya dipesan dulu sebelum panggilan |
+| `anggaran_ai` | Satu baris batas biaya | Biaya dipesan dulu sebelum panggilan. `terpakai` berlaku per `hari` kuota Gemini |
 | `pemakaian_ai` | Biaya tiap panggilan | Satuan nanodolar: US$1 = 1.000.000.000 |
+| `unggahan` | Byte tiap unggahan | Tanpa `ruang_id`, supaya jatah bertahan walau ruang dihapus. Dibuang sesudah 24 jam |
+
+`migrations/0007_batas_pemakaian.sql` menambah `unggahan`, `anggaran_ai.hari`, serta `sidik_alamat` (SHA-256 alamat IP) di `ruang` dan `pemakaian_ai`.
 
 ## 4. SQL
 
