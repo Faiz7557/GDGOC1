@@ -14,22 +14,31 @@ Perilaku agen di dalam produk. Turunan dari [TRD](03-TRD.md). Agen yang **memban
 
 ## 2. Model
 
-`gpt-6-luna` lewat [Responses API](https://developers.openai.com/api/docs/models/gpt-6-luna.md) `[V]`. *Function calling* dengan penalaran hanya tersedia di Responses API untuk model ini.
+`gemini-3.5-flash-lite` lewat [`generateContent`](https://ai.google.dev/gemini-api/docs/function-calling) `[V]`, paket gratis. Rencana awal memakai `gpt-6-luna`; diganti karena saldo OpenAI habis. Model Flash biasa tidak dipilih karena jatah gratisnya hanya 20 panggilan per hari.
 
-| Harga per juta token | US$ |
+| Batas paket gratis (dasbor proyek, 26 Des 2026) | Nilai |
 |---|---|
-| Masuk | 0,10 |
-| Masuk dari *cache* | 0,01 |
-| Tulis *cache* | 0,125 |
-| Keluar | 0,50 |
+| Panggilan per menit | 15 |
+| Token masuk per menit | 250.000 |
+| Panggilan per hari, untuk semua pengunjung | 500 |
 
-| Tujuan | `reasoning.effort` | `max_output_tokens` | Alat |
+| Harga paket berbayar per juta token, hanya untuk pembukuan | US$ |
+|---|---|
+| Masuk | 0,30 |
+| Masuk dari *cache* | 0,03 |
+| Keluar, termasuk penalaran | 2,50 |
+
+| Tujuan | `thinkingLevel` | `maxOutputTokens` | Alat |
 |---|---|---|---|
 | `baca` | `low` | 1.500 | Tidak ada |
 | `baca_gambar` | `low` | 2.000 | Tidak ada |
 | `selidik` | `medium` | 2.500 | Semua alat di bagian 5 |
 
-Selalu `store: false` dan `parallel_tool_calls: false`. OpenAI menyimpan log pemantauan penyalahgunaan sampai 30 hari dan tidak memakai data API untuk pelatihan `[V]` ([kebijakan data](https://developers.openai.com/api/docs/guides/your-data.md)). Ini ditulis di layar pertama aplikasi.
+Pembacaan pesan bersifat hibrida: aturan membaca dulu, dan AI hanya dipanggil untuk pesan yang bagi aturan masih ambigu. Toko contoh memicu satu panggilan baca, bukan delapan.
+
+**Batas tercapai.** Batas per menit membuat pekerjaan berhenti sebentar lalu lanjut dari langkah yang sama. Jatah harian habis membuat pekerjaan pindah ke mode aturan.
+
+**Privasi.** Di paket gratis, Google memakai masukan dan keluaran untuk memperbaiki produknya, dan peninjau manusia bisa membacanya `[V]` ([ketentuan](https://ai.google.dev/gemini-api/terms)). Ini ditulis di layar pertama aplikasi. Telepon dan email disamarkan sebelum disimpan. Untuk penjual sungguhan, pakai paket berbayar yang tidak memakai datanya.
 
 ## 3. Dua peran yang dipisah
 
@@ -159,13 +168,13 @@ lanjut(jalan_id):
     pesan anggaran; bila habis: mode = aturan
     bila mode = aturan: jalankan urutan tetap, lalu selesai
     masukan = instruksi + perintah + semua langkah.item secara berurutan
-    panggil Luna
+    panggil Gemini; bila kena batas per menit: kirim event lanjut dengan jeda
     jalankan alat yang diminta
     dalam satu transaksi: simpan perubahan data, langkah, dan item percakapan
     kirim event langkah; perpanjang giliran
 ```
 
-- **Melanjutkan.** `store: false` berarti riwayat harus dikirim ulang. `langkah.item` menyimpan item keluaran apa adanya, termasuk item penalaran terenkripsi, lalu `function_call_output`-nya.
+- **Melanjutkan.** `generateContent` tidak menyimpan percakapan, jadi riwayat harus dikirim ulang. `langkah.item` menyimpan isi balasan apa adanya, termasuk `thoughtSignature`, lalu `functionResponse`-nya.
 - **Satu transaksi per langkah.** Alat yang mengubah data dan catatan langkahnya tersimpan bersama. Bila proses mati di tengah, keduanya batal dan langkah diulang.
 - **Jejak yang terlihat** memakai `langkah.judul` dan `langkah.hasil` buatan kode, bukan isi penalaran model.
 - **Urutan tetap di mode aturan:** `lihat_petunjuk`, `periksa_kasus` untuk semua, lalu `susun_surat` dengan narasi templat.
@@ -201,10 +210,10 @@ Agen pembuat soal tidak boleh membuka `src/`, TRD bagian 6, atau toko contoh. Sa
 | Nama | Isi |
 |---|---|
 | Agen kita | Alur lengkap |
-| Luna polos | Data yang sama dalam satu instruksi yang jelas: "Tentukan potongan yang layak ditagih, rupiahnya, dan alasannya" |
+| Gemini polos | Data yang sama dalam satu instruksi yang jelas: "Tentukan potongan yang layak ditagih, rupiahnya, dan alasannya" |
 | Mode aturan | Agen kita tanpa AI |
 
-Luna polos mendapat instruksi yang wajar, termasuk larangan menuduh potongan yang sah. Pembanding yang sengaja dilemahkan tidak ada gunanya.
+Gemini polos mendapat instruksi yang wajar, termasuk larangan menuduh potongan yang sah. Pembanding yang sengaja dilemahkan tidak ada gunanya.
 
 ### 8.3 Ukuran
 
@@ -222,17 +231,16 @@ Tiap set dijalankan tiga kali karena keluaran model berubah-ubah. Laporkan hasil
 
 ## 9. Biaya
 
-Perkiraan satu pemeriksaan toko contoh `[U]`: 8 pesan dan sekitar 20 langkah.
+Hasil ukur satu pemeriksaan toko contoh dengan AI sungguhan, 26 Desember 2026:
 
-| Bagian | Token masuk | Token keluar | US$ |
-|---|---|---|---|
-| Pembaca | 8 × 700 | 8 × 200 | 0,0014 |
-| Penyelidik | 20 × 6.000 | 20 × 400 | 0,0160 |
-| **Jumlah** | 125.600 | 9.600 | **±0,017** |
+| Bagian | Panggilan |
+|---|---|
+| Pembaca | 1 |
+| Penyelidik | 14 |
 
-Hitungan ini tanpa *cache*, jadi condong ke atas. US$10 cukup untuk sekitar 570 pemeriksaan. Batas US$0,10 per ruang berarti sekitar lima kali periksa. Angka sebenarnya diambil dari `pemakaian_ai` setelah tugas 10.
+Total 69.637 token masuk, 4.280 token keluar, 61,5 detik. Tagihannya nol karena paket gratis; nilainya setara US$0,023 bila berbayar. Jatah harian cukup untuk sekitar 33 pemeriksaan bagi semua pengunjung. Batas nominal US$0,30 per ruang berarti sekitar tiga belas kali periksa, bukan pelindung jatah harian.
 
-**Pemesanan biaya.** Sebelum memanggil, kode memesan `(jumlah byte masukan ÷ 3) × 125 + max_output_tokens × 500` nanodolar. Setelah selesai, pesanan dilepas dan diganti biaya sebenarnya. Pesanan yang tertinggal karena proses mati dibersihkan jadwal harian.
+**Pemesanan biaya.** Sebelum memanggil, kode memesan `(jumlah byte masukan ÷ 3) × 300 + maxOutputTokens × 2.500` nanodolar. Setelah selesai, pesanan dilepas dan diganti biaya sebenarnya. Pesanan yang tertinggal karena proses mati dibersihkan jadwal harian.
 
 ## 10. Pemantauan
 

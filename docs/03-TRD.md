@@ -30,7 +30,7 @@ flowchart LR
   W -- JSON dan SSE --> F
   A -- alat --> M
   A -- alat --> G
-  A -- Responses API --> O[GPT-6 Luna]
+  A -- generateContent --> O[Gemini 3.5 Flash-Lite]
   F --> N[(Neon Postgres)]
 ```
 
@@ -64,7 +64,7 @@ Kombinasi `axum`, `vercel_runtime`, `sqlx`, `calamine`, dan `reqwest` di atas su
 
 **Tidak dipakai:**
 - `rust_decimal`: rupiah di laporan berupa bilangan bulat, jadi `i64` cukup. Angka berkoma ditolak dengan peringatan.
-- `async-openai`: kita hanya butuh satu *endpoint*. Klien 100-an baris dengan `reqwest` lebih mudah dijelaskan saat tanya jawab.
+- SDK Gemini: kita hanya butuh satu *endpoint*. Klien 100-an baris dengan `reqwest` lebih mudah dijelaskan saat tanya jawab.
 - LangChain dan sejenisnya: putaran agen kita pendek dan harus bisa dilanjutkan dari database.
 
 **Alasan jujur memakai Rust:** tipe `enum` membuat status kasus yang tidak sah gagal saat dikompilasi, dan satu biner berjalan sama di laptop maupun server. Kecepatan bukan alasannya.
@@ -90,7 +90,7 @@ penagih-hak/
     surat.rs              susun isi, sidik, setujui, kirim
     simulasi.rs           toko contoh dan platform tiruan
     db/                   satu berkas per kelompok tabel
-    agen/                 luna.rs, baca.rs, alat.rs, putaran.rs, anggaran.rs
+    agen/                 gemini.rs, baca.rs, alat.rs, putaran.rs, anggaran.rs
     rute/                 ruang.rs, data.rs, kasus.rs, jalan.rs, simulasi.rs
   migrations/0001_awal.sql
   tests/                  uji yang butuh Postgres
@@ -413,7 +413,7 @@ Persetujuan bisa dibatalkan selama belum terkirim.
 | Jadwal | Sekali sehari ke `/api/tugas/bersih` |
 | Migrasi | `cargo run --bin migrasi`, dijalankan manusia sebelum deploy |
 
-Variabel lingkungan: `DATABASE_URL`, `OPENAI_API_KEY`, `MODEL_AI=gpt-6-luna`, `AI_AKTIF=1`, `CRON_SECRET`. Batas US$10 ada di tabel `anggaran_ai`, dan sebaiknya dipasang juga sebagai batas di dasbor OpenAI.
+Variabel lingkungan: `DATABASE_URL`, `GEMINI_API_KEY`, `MODEL_AI=gemini-3.5-flash-lite`, `AI_AKTIF=1`, `CRON_SECRET`. Proyek Google-nya tanpa *billing*, jadi tidak ada tagihan. Batas nominal di tabel `anggaran_ai` tetap ada supaya aman bila kelak pindah ke paket berbayar.
 
 **Jalan cadangan bila runtime Rust Vercel gagal di tugas 1:** `bin/lokal.rs` adalah server `axum` biasa. Bungkus dengan Docker, jalankan di Cloud Run atau Render, lalu arahkan `/api` dari Vercel ke sana. Kode lain tidak berubah.
 

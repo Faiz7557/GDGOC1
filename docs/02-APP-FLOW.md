@@ -119,7 +119,9 @@ Selain panah di atas, penjual boleh memindahkan status apa pun ke `ditutup`, kec
 |  [ Coba dengan toko contoh ]   [ Pakai laporan saya ]         |
 |                                                               |
 |  Tanpa akun. Data dihapus otomatis setelah 24 jam.            |
-|  Teks pesan dibaca GPT-6 Luna dari OpenAI.                    |
+|  Pesan yang ambigu dibaca Gemini dari Google, paket gratis.   |
+|  Google boleh memakainya untuk memperbaiki produknya. Jangan  |
+|  tempel data pribadi pembeli.                                 |
 +--------------------------------------------------------------+
 ```
 

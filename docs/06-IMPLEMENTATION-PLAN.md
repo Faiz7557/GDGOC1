@@ -6,7 +6,7 @@
 
 **Architecture:** Satu fungsi Rust (`axum`) di Vercel melayani API dan aliran langkah agen, React statis di depannya, Postgres Neon di belakangnya. LLM memilih langkah lewat alat. Mesin aturan murni menentukan rupiah dan status, dan database menolak kiriman tanpa izin.
 
-**Tech Stack:** Rust 1.101 (edisi 2024), axum 0.8, vercel_runtime 2.4, sqlx 0.9, calamine 0.41, React 19, Vite 8, TypeScript 7, Tailwind 4, Playwright 1.66, Postgres 17, gpt-6-luna.
+**Tech Stack:** Rust 1.101 (edisi 2024), axum 0.8, vercel_runtime 2.4, sqlx 0.9, calamine 0.41, React 19, Vite 8, TypeScript 7, Tailwind 4, Playwright 1.66, Postgres 17, Gemini 3.5 Flash-Lite (semula gpt-6-luna; diganti 26 Desember 2026, lihat AI Engineering bagian 2).
 
 **Spec:** [PRD](01-PRD.md), [App Flow](02-APP-FLOW.md), [TRD](03-TRD.md), [Skema database](04-DATABASE-SCHEMA.md), [AI Engineering](05-AI-ENGINEERING.md). Bila rencana ini bertentangan dengan spesifikasi, spesifikasi yang menang.
 

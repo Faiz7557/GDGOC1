@@ -120,7 +120,7 @@ Inilah pembeda utama terhadap LLM polos.
 |---|---|---|
 | N-01 | Cepat | Unggah 2.000 pesanan selesai < 10 detik. Halaman utama tampil < 2,5 detik di 4G |
 | N-02 | Terlihat bekerja | Langkah agen pertama muncul < 5 detik setelah tombol ditekan |
-| N-03 | Hemat | Total AI maks. US$10. Maks. US$0,10 per ruang |
+| N-03 | Hemat | Gemini paket gratis: 15 panggilan per menit dan 500 per hari untuk semua pengunjung. Batas nominal US$0,30 per ruang tetap dijaga kode |
 | N-04 | Tahan gangguan | AI mati: pemeriksaan tetap selesai dengan mesin aturan, berlabel "Mode tanpa AI" |
 | N-05 | Privat | Berkas laporan mentah tidak disimpan. Data hilang dalam 24 jam |
 | N-06 | Bisa diakses | Lolos WCAG 2.2 AA: papan ketik penuh, kontras 4,5:1, status tidak hanya lewat warna |
