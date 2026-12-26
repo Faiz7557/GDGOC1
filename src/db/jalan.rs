@@ -1,0 +1,314 @@
+//! Tabel `jalan` dan `langkah`, plus kueri milik alat agen.
+
+use crate::{db::kasus::json, galat::Galat};
+use chrono::{DateTime, NaiveDate, Utc};
+use serde_json::Value;
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+pub async fn buat(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    jenis: &str,
+    perintah: &str,
+) -> Result<Uuid, Galat> {
+    // Indeks `jalan_aktif_idx`: satu jalan aktif per ruang.
+    sqlx::query_scalar(
+        "INSERT INTO jalan (ruang_id, jenis, perintah) VALUES ($1, $2, $3)
+         ON CONFLICT DO NOTHING RETURNING id",
+    )
+    .bind(ruang_id)
+    .bind(jenis)
+    .bind(perintah)
+    .fetch_optional(tx)
+    .await?
+    .ok_or(Galat::AgenSedangJalan)
+}
+
+/// Ambil giliran (Skema bagian 5). Waktu kuncinya sekaligus menjadi tanda pemegang.
+pub async fn ambil(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    id: Uuid,
+) -> Result<Option<DateTime<Utc>>, Galat> {
+    Ok(sqlx::query_scalar(
+        "UPDATE jalan SET dikunci_sampai = clock_timestamp() + interval '90 seconds'
+         WHERE id = $1 AND ruang_id = $2 AND status = 'jalan'
+           AND (dikunci_sampai IS NULL OR dikunci_sampai < now())
+         RETURNING dikunci_sampai",
+    )
+    .bind(id)
+    .bind(ruang_id)
+    .fetch_optional(tx)
+    .await?)
+}
+
+/// `None`: giliran sudah diambil tab lain (atau jalannya hilang); pemegang lama tidak boleh menulis.
+pub async fn perpanjang(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    id: Uuid,
+    milik: DateTime<Utc>,
+) -> Result<Option<DateTime<Utc>>, Galat> {
+    Ok(sqlx::query_scalar(
+        "UPDATE jalan SET dikunci_sampai = clock_timestamp() + interval '90 seconds'
+         WHERE id = $1 AND ruang_id = $2 AND status = 'jalan' AND dikunci_sampai = $3
+         RETURNING dikunci_sampai",
+    )
+    .bind(id)
+    .bind(ruang_id)
+    .bind(milik)
+    .fetch_optional(tx)
+    .await?)
+}
+
+pub async fn lepas(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    id: Uuid,
+    milik: DateTime<Utc>,
+) -> Result<(), Galat> {
+    sqlx::query(
+        "UPDATE jalan SET dikunci_sampai = NULL
+         WHERE id = $1 AND ruang_id = $2 AND dikunci_sampai = $3",
+    )
+    .bind(id)
+    .bind(ruang_id)
+    .bind(milik)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+pub struct Jalan {
+    pub perintah: String,
+    pub mode: String,
+    pub status: String,
+    pub ada_rencana: bool,
+}
+
+pub async fn satu(tx: &mut PgConnection, ruang_id: Uuid, id: Uuid) -> Result<Jalan, Galat> {
+    sqlx::query_as(
+        "SELECT perintah, mode, status, rencana <> '[]' AS ada_rencana
+         FROM jalan WHERE ruang_id = $1 AND id = $2",
+    )
+    .bind(ruang_id)
+    .bind(id)
+    .fetch_optional(tx)
+    .await?
+    .ok_or(Galat::TidakAda)
+}
+
+/// (alat, galat, item) satu langkah.
+pub type Lama = (Option<String>, Option<String>, String);
+
+/// Semua langkah, berurutan.
+pub async fn langkah(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    jalan_id: Uuid,
+) -> Result<Vec<Lama>, Galat> {
+    Ok(sqlx::query_as(
+        "SELECT alat, hasil->>'galat', item::text FROM langkah
+         WHERE ruang_id = $1 AND jalan_id = $2 ORDER BY nomor",
+    )
+    .bind(ruang_id)
+    .bind(jalan_id)
+    .fetch_all(tx)
+    .await?)
+}
+
+/// Menyimpan langkah dan mengembalikan isinya untuk dikirim ke peramban.
+pub async fn tambah_langkah(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    jalan_id: Uuid,
+    alat: Option<&str>,
+    judul: &str,
+    hasil: &Value,
+    item: &[Value],
+) -> Result<Value, Galat> {
+    let teks: String = sqlx::query_scalar(
+        "WITH l AS (
+           INSERT INTO langkah (ruang_id, jalan_id, nomor, alat, judul, hasil, item)
+           SELECT $1, $2, coalesce(max(nomor), 0) + 1, $3, $4, $5::jsonb, $6::jsonb
+           FROM langkah WHERE ruang_id = $1 AND jalan_id = $2
+           RETURNING nomor, alat, judul, hasil)
+         SELECT json_build_object('nomor', l.nomor, 'alat', l.alat, 'judul', l.judul,
+           'hasil', l.hasil, 'mode', j.mode, 'rencana', j.rencana)::text
+         FROM l, jalan j WHERE j.ruang_id = $1 AND j.id = $2",
+    )
+    .bind(ruang_id)
+    .bind(jalan_id)
+    .bind(alat)
+    .bind(judul)
+    .bind(hasil.to_string())
+    .bind(Value::from(item.to_vec()).to_string())
+    .fetch_one(tx)
+    .await?;
+    json(teks)
+}
+
+pub async fn mode_aturan(tx: &mut PgConnection, ruang_id: Uuid, id: Uuid) -> Result<(), Galat> {
+    // Rencana AI tidak berlaku lagi; urutan tetap menulis rencananya sendiri.
+    sqlx::query(
+        "UPDATE jalan SET mode = 'aturan', rencana = '[]'
+         WHERE ruang_id = $1 AND id = $2 AND mode <> 'aturan'",
+    )
+    .bind(ruang_id)
+    .bind(id)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+pub async fn simpan_rencana(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    id: Uuid,
+    rencana: &Value,
+) -> Result<(), Galat> {
+    sqlx::query("UPDATE jalan SET rencana = $3::jsonb WHERE ruang_id = $1 AND id = $2")
+        .bind(ruang_id)
+        .bind(id)
+        .bind(rencana.to_string())
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
+pub async fn selesaikan(tx: &mut PgConnection, ruang_id: Uuid, id: Uuid) -> Result<(), Galat> {
+    sqlx::query(
+        "UPDATE jalan SET status = 'selesai', dikunci_sampai = NULL
+         WHERE ruang_id = $1 AND id = $2",
+    )
+    .bind(ruang_id)
+    .bind(id)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// Tanpa item percakapan: itu hanya untuk dikirim ulang ke AI.
+pub async fn lihat(tx: &mut PgConnection, ruang_id: Uuid, id: Uuid) -> Result<Value, Galat> {
+    let teks: Option<String> = sqlx::query_scalar(
+        "SELECT json_build_object('id', j.id, 'jenis', j.jenis, 'perintah', j.perintah,
+           'mode', j.mode, 'status', j.status, 'rencana', j.rencana,
+           'langkah', (SELECT coalesce(json_agg(json_build_object('nomor', nomor, 'alat', alat,
+               'judul', judul, 'hasil', hasil, 'dibuat', dibuat) ORDER BY nomor), '[]')
+             FROM langkah WHERE ruang_id = $1 AND jalan_id = $2))::text
+         FROM jalan j WHERE j.ruang_id = $1 AND j.id = $2",
+    )
+    .bind(ruang_id)
+    .bind(id)
+    .fetch_optional(tx)
+    .await?;
+    json(teks.ok_or(Galat::TidakAda)?)
+}
+
+/// Jalan aktif, atau yang terakhir; `null` bila belum pernah.
+pub async fn terakhir(tx: &mut PgConnection, ruang_id: Uuid) -> Result<Value, Galat> {
+    let teks: Option<String> = sqlx::query_scalar(
+        "SELECT json_build_object('id', id, 'jenis', jenis, 'mode', mode, 'status', status)::text
+         FROM jalan WHERE ruang_id = $1 ORDER BY status = 'jalan' DESC, dibuat DESC LIMIT 1",
+    )
+    .bind(ruang_id)
+    .fetch_optional(tx)
+    .await?;
+    teks.map_or(Ok(Value::Null), json)
+}
+
+pub async fn pesanan(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    nomor: &str,
+) -> Result<Option<Uuid>, Galat> {
+    Ok(
+        sqlx::query_scalar("SELECT id FROM pesanan WHERE ruang_id = $1 AND nomor = $2")
+            .bind(ruang_id)
+            .bind(nomor)
+            .fetch_optional(tx)
+            .await?,
+    )
+}
+
+#[derive(sqlx::FromRow)]
+pub struct Pesan {
+    pub keputusan_id: Uuid,
+    pub dokumen_id: Uuid,
+    pub nomor_pesanan: String,
+    pub jenis: String,
+    pub tanggal: NaiveDate,
+    pub kutipan: String,
+    pub dibaca_oleh: String,
+    pub aktif: bool,
+    pub teks: String,
+}
+
+/// Keputusan aktif terbaru, disaring nomor dan/atau kata di teks pesannya.
+pub async fn cari_pesan(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    nomor: Option<&str>,
+    kata: Option<&str>,
+) -> Result<Vec<Pesan>, Galat> {
+    Ok(sqlx::query_as(
+        "SELECT k.id AS keputusan_id, k.dokumen_id, k.nomor_pesanan, k.jenis, k.tanggal,
+           k.kutipan, k.dibaca_oleh, k.aktif, d.teks
+         FROM keputusan k JOIN dokumen d ON d.ruang_id = $1 AND d.id = k.dokumen_id
+         WHERE k.ruang_id = $1 AND k.aktif AND ($2::text IS NULL OR k.nomor_pesanan = $2)
+           AND ($3::text IS NULL OR strpos(lower(d.teks), lower($3)) > 0)
+         ORDER BY k.tanggal DESC, k.dibuat DESC LIMIT 5",
+    )
+    .bind(ruang_id)
+    .bind(nomor)
+    .bind(kata)
+    .fetch_all(tx)
+    .await?)
+}
+
+pub async fn keputusan(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    id: Uuid,
+) -> Result<Option<Pesan>, Galat> {
+    Ok(sqlx::query_as(
+        "SELECT k.id AS keputusan_id, k.dokumen_id, k.nomor_pesanan, k.jenis, k.tanggal,
+           k.kutipan, k.dibaca_oleh, k.aktif, d.teks
+         FROM keputusan k JOIN dokumen d ON d.ruang_id = $1 AND d.id = k.dokumen_id
+         WHERE k.ruang_id = $1 AND k.id = $2",
+    )
+    .bind(ruang_id)
+    .bind(id)
+    .fetch_optional(tx)
+    .await?)
+}
+
+pub async fn matikan_keputusan(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    id: Uuid,
+) -> Result<(), Galat> {
+    sqlx::query("UPDATE keputusan SET aktif = false WHERE ruang_id = $1 AND id = $2")
+        .bind(ruang_id)
+        .bind(id)
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
+pub async fn catatan(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    kasus_id: Uuid,
+    catatan: &str,
+) -> Result<(), Galat> {
+    sqlx::query("UPDATE kasus SET catatan = $3, diubah = now() WHERE ruang_id = $1 AND id = $2")
+        .bind(ruang_id)
+        .bind(kasus_id)
+        .bind(catatan)
+        .execute(tx)
+        .await?;
+    Ok(())
+}

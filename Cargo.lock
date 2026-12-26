@@ -1244,6 +1244,7 @@ dependencies = [
  "calamine",
  "chrono",
  "dotenvy",
+ "futures-util",
  "getrandom 0.4.4",
  "reqwest",
  "rust_xlsxwriter",

@@ -22,7 +22,7 @@ use axum::{
 };
 use galat::Galat;
 use rute::{
-    data, kasus as rute_kasus,
+    data, jalan, kasus as rute_kasus,
     ruang::{self, BatasRuang},
 };
 use serde_json::{Value, json};
@@ -66,6 +66,9 @@ pub fn aplikasi(k: Keadaan) -> Router {
         .route("/api/kasus/{id}/buka", post(rute_kasus::buka))
         .route("/api/kasus/{id}/ajukan-lagi", post(rute_kasus::ajukan_lagi))
         .route("/api/berkas/{id}", get(rute_kasus::berkas))
+        .route("/api/jalan", post(jalan::mulai))
+        .route("/api/jalan/{id}", get(jalan::lihat))
+        .route("/api/jalan/{id}/lanjut", post(jalan::lanjut))
         .route("/api/tugas/bersih", get(ruang::bersih))
         .fallback(async || Galat::TidakAda)
         .method_not_allowed_fallback(async || Galat::MetodeSalah)

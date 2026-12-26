@@ -547,7 +547,7 @@ pub async fn simpan_keputusan(
     Ok(())
 }
 
-fn json(teks: String) -> Result<Value, Galat> {
+pub(super) fn json(teks: String) -> Result<Value, Galat> {
     serde_json::from_str(&teks).map_err(|e| {
         eprintln!("json: {e}");
         Galat::Gangguan

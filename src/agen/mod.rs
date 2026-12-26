@@ -1,6 +1,8 @@
+pub mod alat;
 pub mod anggaran;
 pub mod baca;
 pub mod luna;
+pub mod putaran;
 
 use serde_json::Value;
 

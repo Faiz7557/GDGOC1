@@ -83,6 +83,9 @@ pub(super) async fn jalankan(
             // dilepas jadwal harian.
             if let Err(e) = lunasi(db, ruang, besar, biaya, catatan).await {
                 eprintln!("anggaran: {e}");
+                if let Err(e) = lunasi(db, ruang, besar, biaya, catatan).await {
+                    eprintln!("anggaran: {e}");
+                }
             }
         }
         if let Err(e) = &coba.hasil {

@@ -647,3 +647,24 @@ async fn panggilan_sungguhan() {
     let k = panggil("alat 2", m).await;
     assert!(k.teks.is_some() || k.panggilan.is_some());
 }
+
+#[sqlx::test]
+async fn lunasi_diulang_sekali(db: PgPool) {
+    let (url, _) = palsu(vec![ok()]).await;
+    let r = ruang(&db).await;
+    // Urutan (sequence) tidak ikut dibatalkan, jadi hanya percobaan pertama yang gagal.
+    for sql in [
+        "CREATE SEQUENCE sekali",
+        "CREATE FUNCTION gagal() RETURNS trigger LANGUAGE plpgsql AS
+         $$ BEGIN IF nextval('sekali') = 1 THEN RAISE 'gagal'; END IF; RETURN NEW; END $$",
+        "CREATE TRIGGER gagal BEFORE INSERT ON pemakaian_ai FOR EACH ROW EXECUTE FUNCTION gagal()",
+    ] {
+        jalankan(&db, sql).await;
+    }
+    panggil_berbayar(&db, r, &otak(&url, 5000), masukan(Tujuan::Baca))
+        .await
+        .unwrap();
+    let (terpakai, dipesan, ruang) = buku(&db, r).await;
+    assert!(terpakai > 0 && terpakai == ruang);
+    assert_eq!(dipesan, 0);
+}

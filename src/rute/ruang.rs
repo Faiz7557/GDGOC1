@@ -44,6 +44,7 @@ impl Mode {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct Ruang {
     pub id: Uuid,
     pub mode: Mode,
@@ -170,6 +171,7 @@ async fn ringkasan(k: &Keadaan, b: &db::ruang::Baris) -> Result<Json<Value>, Gal
     ruang.hari_ini = hari_ini;
     kasus::segarkan(&mut tx, &k.otak, &ruang).await?;
     let mut hasil = db::kasus::ringkasan(&mut tx, ruang.id).await?;
+    hasil["jalan"] = db::jalan::terakhir(&mut tx, ruang.id).await?;
     tx.commit().await?;
     hasil["mode"] = json!(ruang.mode.nama());
     hasil["mode_ai"] = json!(k.otak.aktif());
