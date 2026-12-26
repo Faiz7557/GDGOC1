@@ -49,11 +49,13 @@ export function Surat({ k, s, hariIni, sibuk, basi, kerja, peringatan, setujui, 
 
   const simpan = () =>
     kerja(async () => {
-      await api('POST', `/kasus/${k.id}/surat`, { narasi }).catch((g: GalatApi) => {
+      const baru = await api<Detail>('POST', `/kasus/${k.id}/surat`, { narasi }).catch((g: GalatApi) => {
         // Pesan server cuma "Isian belum benar", tidak menyebut apa yang dilarang di narasi.
         if (g.kode !== 'masukan_salah') throw g
         throw new GalatApi(g.kode, 'Isi surat tidak boleh kosong dan harus tanpa angka, "Rp", janji hasil, atau ancaman.')
       })
+      // Server merapikan spasi; tanpa ini draf yang isinya sama terus dianggap belum disimpan.
+      setNarasi(baru.surat!.narasi)
       return 'Versi baru disimpan.'
     })
 

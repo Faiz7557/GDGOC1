@@ -119,6 +119,12 @@ test('sunting narasi lalu setujui versi baru', async () => {
   await page.getByRole('button', { name: 'Simpan sebagai versi baru' }).click()
   await expect(page.getByText('Versi 3')).toBeVisible()
 
+  // Server merapikan spasi dan baris; bedanya tidak boleh mengunci tombol setuju.
+  await kotak.fill(narasi.replace('. ', '.\n\n'))
+  await page.getByRole('button', { name: 'Simpan sebagai versi baru' }).click()
+  await expect(kotak).toHaveValue(narasi)
+  await expect(setujui(page)).toHaveAttribute('aria-disabled', 'false')
+
   const dikirim = page.waitForRequest((r) => r.url().endsWith('/setujui'))
   await setujui(page).click()
   const badan = (await dikirim).postDataJSON()
