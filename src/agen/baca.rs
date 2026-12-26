@@ -142,11 +142,13 @@ fn ada(kata: &[String], cari: &[&str]) -> bool {
 }
 
 fn pokok_di(kata: &[String], i: usize) -> Option<&'static str> {
-    // "klaim pembeli" atau "klaim dari pembeli": hasilnya berkebalikan bagi penjual.
+    // "klaim pembeli", "klaim yang diajukan pembeli", "pembeli mengajukan klaim": hasilnya
+    // berkebalikan bagi penjual.
     let milik_pembeli = kata[i + 1..]
         .iter()
-        .find(|k| *k != "dari")
-        .is_some_and(|k| k == "pembeli");
+        .find(|k| !["dari", "yang", "diajukan", "oleh"].contains(&k.as_str()))
+        .is_some_and(|k| k == "pembeli")
+        || i >= 2 && kata[i - 1] == "mengajukan" && kata[i - 2] == "pembeli";
     match kata[i].as_str() {
         "keberatan" => Some("keberatan"),
         "banding" if milik_pembeli => Some("banding pembeli"),

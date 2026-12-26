@@ -221,15 +221,23 @@ struct Jawab {
     angka_benar: Option<bool>,
     bukti_dilampirkan: Option<bool>,
     belum_masuk: Option<bool>,
-    balasan_ini: Option<bool>,
+    balasan_ini: Option<(bool, String)>,
 }
 
-/// Tepat satu jawaban, bertipe boolean.
+/// Tepat satu jawaban, bertipe boolean. `balasan_ini` disertai `keputusan_id` yang ditanyakan.
 fn baca_jawab(badan: &[u8]) -> Result<Jawab, Galat> {
     let salah = || Galat::MasukanSalah;
     let v: Value = serde_json::from_slice(badan).map_err(|_| salah())?;
-    let isian = v.as_object().filter(|o| o.len() == 1).ok_or_else(salah)?;
+    let isian = v.as_object().ok_or_else(salah)?;
     let mut j = Jawab::default();
+    if let Some(ini) = v["balasan_ini"].as_bool() {
+        let id = v["keputusan_id"].as_str().filter(|_| isian.len() == 2);
+        j.balasan_ini = Some((ini, id.ok_or_else(salah)?.into()));
+        return Ok(j);
+    }
+    if isian.len() != 1 {
+        return Err(salah());
+    }
     for (nama, nilai) in isian {
         let nilai = Some(nilai.as_bool().ok_or_else(salah)?);
         match nama.as_str() {
@@ -237,7 +245,6 @@ fn baca_jawab(badan: &[u8]) -> Result<Jawab, Galat> {
             "angka_benar" if nilai == Some(true) => j.angka_benar = nilai,
             "belum_masuk" if nilai == Some(true) => j.belum_masuk = nilai,
             "bukti_dilampirkan" if nilai == Some(true) => j.bukti_dilampirkan = nilai,
-            "balasan_ini" if nilai == Some(true) => j.balasan_ini = nilai,
             _ => return Err(salah()),
         }
     }
@@ -252,12 +259,12 @@ pub async fn jawab(
 ) -> Result<Json<Value>, Galat> {
     ubah_kasus!(k, ruang, id, |tx, kasus| {
         let j = baca_jawab(&badan)?;
-        if j.balasan_ini == Some(true) {
+        if let Some((ini, ditanya)) = j.balasan_ini {
             let balasan = kasus::balasan_menggantung(&mut tx, ruang.id, kasus.id)
                 .await?
-                .filter(|b| b.pilih_kasus)
+                .filter(|b| b.pilih_kasus && b.keputusan_id.to_string() == ditanya)
                 .ok_or(Galat::StatusTidakSah)?;
-            kasus::pilih_balasan(&mut tx, ruang.id, &kasus, &balasan).await?;
+            kasus::pilih_balasan(&mut tx, ruang.id, &kasus, &balasan, ini).await?;
         } else {
             let ditanya = if j.tetap_ajukan.is_some() {
                 "pilihan_lewat_tenggat"

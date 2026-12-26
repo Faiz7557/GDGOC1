@@ -115,7 +115,7 @@ pub(crate) fn saring(teks: &str) -> Option<Cela> {
     const BILANGAN: [&str; 9] = [
         "juta", "ribu", "ratus", "puluh", "belas", "miliar", "milyar", "triliun", "rupiah",
     ];
-    const ANCAMAN: [&str; 10] = [
+    const ANCAMAN: [&str; 13] = [
         "polisi",
         "somasi",
         "gugat",
@@ -124,6 +124,9 @@ pub(crate) fn saring(teks: &str) -> Option<Cela> {
         "pidana",
         "penjara",
         "pengacara",
+        "bpsk",
+        "ylki",
+        "mediasi",
         "viral",
         "ancam",
     ];
@@ -315,18 +318,25 @@ pub async fn berkas_sengketa(
     let (pesanan, toko) = db::kasus::muat(tx, ruang_id, k.pesanan_id, &semua).await?;
     let data = k.pesanan_id.and_then(|p| pesanan.get(&p)).unwrap_or(&toko);
     let jenis = kasus::jenis_dari(&k.jenis)?;
-    for u in kasus::uang_masuk(tx, ruang_id, jenis, data).await? {
-        let apa = format!(
-            "Uang masuk {} ({}, sheet Adjustment, baris {})",
+    for u in kasus::uang_masuk(tx, ruang, jenis, data).await? {
+        let mut apa = format!(
+            "Uang masuk {} ({}, sheet {}, baris {})",
             Rupiah(u.jumlah),
             rapikan(&u.laporan),
+            rapikan(&u.sheet),
             u.baris
         );
+        if let Some(c) = u.catatan {
+            apa = format!("{apa}, {c}");
+        }
         // Tanpa tanggal di laporan: diletakkan di akhir urutan.
         kejadian.push((u.tanggal.unwrap_or(NaiveDate::MAX), apa, None));
     }
     kejadian.sort_by_key(|k| k.0);
-    let sisa = sisa(tx, ruang, &k).await?;
+    let sisa = sisa(tx, ruang, &k).await?.map_or_else(
+        || "belum bisa dihitung, periksa laporan".into(),
+        |n| n.to_string(),
+    );
     let surat = db::surat::terkirim(tx, ruang_id, kasus_id).await?;
 
     let mut isi = format!(
@@ -438,13 +448,18 @@ async fn putusan(tx: &mut PgConnection, ruang: &Ruang, k: &Kasus) -> Result<Kini
     })
 }
 
-/// Tagihan yang masih tersisa menurut laporan terbaru; nominal kasus beku sesudah surat dikirim.
-pub(crate) async fn sisa(tx: &mut PgConnection, ruang: &Ruang, k: &Kasus) -> Result<Rupiah, Galat> {
+/// Tagihan yang masih tersisa menurut laporan terbaru. `None`: mesin aturan tidak bisa
+/// menghitungnya; nominal kasus yang beku sejak surat dikirim bukan penggantinya.
+pub(crate) async fn sisa(
+    tx: &mut PgConnection,
+    ruang: &Ruang,
+    k: &Kasus,
+) -> Result<Option<Rupiah>, Galat> {
     let isi = putusan(tx, ruang, k).await?.isi;
-    Ok(Rupiah(match isi.alasan.as_deref() {
-        Some("sudah_dikembalikan") => 0,
-        _ => isi.nominal.or(k.isi.nominal).unwrap_or(0),
-    }))
+    Ok(match isi.alasan.as_deref() {
+        Some("sudah_dikembalikan") => Some(Rupiah(0)),
+        _ => isi.nominal.map(Rupiah),
+    })
 }
 
 /// Isi surat dari data saat ini. Hanya narasi yang datang dari luar.
@@ -886,6 +901,17 @@ mod uji {
             "Kami adukan ke bagian ombudsman.",
             "Kami laporkan ke tim media.",
             "Kami lapor ke layanan polisi.",
+        ] {
+            assert_eq!(saring(teks), Some(Cela::Ancaman), "{teks}");
+        }
+    }
+
+    #[test]
+    fn tujuan_bpsk_ylki_dan_mediasi_ditolak() {
+        for teks in [
+            "Kami akan bawa ke BPSK.",
+            "Kami akan teruskan ke YLKI.",
+            "Kami akan ajukan mediasi.",
         ] {
             assert_eq!(saring(teks), Some(Cela::Ancaman), "{teks}");
         }

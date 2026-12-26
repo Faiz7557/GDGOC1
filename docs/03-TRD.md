@@ -244,9 +244,9 @@ Tanggal libur dan cuti bersama, dari Setneg untuk [2026](https://setneg.go.id/ba
 | `tanpa_jawaban` | Agen menyusun surat lanjutan | `siap` |
 | `ditolak_platform` | Penjual memilih "ajukan lagi" | `siap`, menunggu surat lanjutan |
 
-Balasan platform dicocokkan ke kasus lewat nomor pesanan, dan hanya berlaku bila tanggalnya sama dengan atau setelah tanggal kirim. Bila satu pesanan punya dua kasus yang terkirim, penjual diminta memilih.
+Balasan platform dicocokkan ke kasus lewat nomor pesanan, dan hanya berlaku bila tanggalnya sama dengan atau setelah tanggal kirim. Bila satu pesanan punya dua kasus yang terkirim, penjual diminta memilih, atau menyatakan balasan itu bukan untuk tagihan tersebut; balasan yang dipilih untuk tagihan lain atau dinyatakan bukan miliknya tidak dihitung sebagai jawaban.
 
-**Berkas sengketa** adalah satu berkas teks berisi urutan kejadian, semua surat terkirim, daftar bukti, dan teks Pasal 10, 11, dan 14. Tersedia setelah status pernah `tanpa_jawaban` atau `ditolak_platform`.
+**Berkas sengketa** adalah satu berkas teks berisi urutan kejadian, semua surat terkirim, daftar bukti, dan teks Pasal 10, 11, dan 14. Uang masuk ditulis dengan sheet dan barisnya; sisa yang tidak bisa dihitung mesin aturan ditulis apa adanya. Tersedia setelah status pernah `tanpa_jawaban` atau `ditolak_platform`.
 
 ## 7. Impor laporan
 
@@ -311,7 +311,7 @@ Semua di bawah `/api`. Balasan JSON, kecuali aliran langkah agen. Ruang dikenali
 | `GET /data` | Daftar laporan dan pesan | |
 | `POST /keputusan/{id}/koreksi` | `{jenis, nominal?}` | F-14 |
 | `GET /kasus/{id}` | Bukti, surat, riwayat | F-20 |
-| `POST /kasus/{id}/jawab` | `{tetap_ajukan?, angka_benar?, bukti_dilampirkan?}` | F-14 |
+| `POST /kasus/{id}/jawab` | Satu dari `{tetap_ajukan}`, `{angka_benar}`, `{belum_masuk}`, `{bukti_dilampirkan}`, `{balasan_ini, keputusan_id}` | F-14 |
 | `POST /kasus/{id}/foto` | Unggah foto dengan `jenis` | F-14 |
 | `GET /berkas/{id}` | Tampilkan foto | F-20 |
 | `POST /kasus/{id}/ajukan-lagi` | Dari `ditolak_platform` ke `siap` | F-32 |

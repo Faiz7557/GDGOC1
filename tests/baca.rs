@@ -958,6 +958,26 @@ fn pokok_kalimat_memihak_diambil_dari_kalimat_lain() {
 }
 
 #[test]
+fn klaim_milik_pembeli_bukan_pokok_penjual() {
+    let pihak = "Untuk SIM-1008 kami berpihak kepada toko Anda.";
+    for awal in [
+        "Klaim yang diajukan pembeli untuk SIM-1008 telah kami tinjau.",
+        "Klaim yang diajukan oleh pembeli untuk SIM-1008 telah kami tinjau.",
+        "Pembeli mengajukan klaim untuk SIM-1008.",
+        "Klaim yang diajukan pembeli untuk SIM-1008 senilai Rp50.000 telah kami tinjau.",
+        "Pembeli mengajukan klaim Rp50.000 untuk SIM-1008.",
+    ] {
+        let teks = format!("{awal} {pihak}");
+        for nominal in [None, awal.contains("Rp").then_some(Rupiah(50_000))] {
+            let mut x = entri(Some("SIM-1008"), BandingDisetujui, pihak);
+            x.nominal = nominal;
+            let e = periksa(&teks, x);
+            assert_eq!(e.jenis, BandingDisetujui, "{teks}");
+        }
+    }
+}
+
+#[test]
 fn mendukung_tanpa_pokok_bukan_bukti() {
     for teks in [
         "Terkait SIM-1008, kami selalu mendukung penjual.",

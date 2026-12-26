@@ -581,7 +581,7 @@ async fn dua_kasus_terkirim_penjual_memilih(db: PgPool) {
         assert_eq!(d["pertanyaan"]["cara"], "pilih_kasus", "{d}");
     }
     let rute = format!("/api/kasus/{satu}/jawab");
-    let d = ok(&t, "POST", &rute, json!({ "balasan_ini": true })).await;
+    let d = ok(&t, "POST", &rute, pilihan(&t, satu, true).await).await;
     assert_eq!(d["status"], "dijanjikan");
     maju(&t, 1).await;
     let d = lihat(&t, dua).await;
@@ -687,7 +687,6 @@ async fn balasan_belum_dipilih_tetap_ditanyakan(db: PgPool) {
 async fn pilihan_balasan_tidak_hilang(db: PgPool) {
     let t = toko(&db).await;
     let (satu, dua) = dua_terkirim(&db, &t).await;
-    let pilih = json!({ "balasan_ini": true });
     // Pilihan lama milik kasus yang sama.
     let lama = Uuid::nil().to_string();
     sqlx::query("UPDATE kasus SET jawaban = jsonb_build_object('balasan', jsonb_build_array($2)) WHERE id = $1")
@@ -698,13 +697,8 @@ async fn pilihan_balasan_tidak_hilang(db: PgPool) {
         .unwrap();
     balas(&t, satu, "setuju").await;
     tafsirkan(&t, satu, "keberatan_disetujui").await;
-    ok(
-        &t,
-        "POST",
-        &format!("/api/kasus/{satu}/jawab"),
-        pilih.clone(),
-    )
-    .await;
+    let pilih = pilihan(&t, satu, true).await;
+    ok(&t, "POST", &format!("/api/kasus/{satu}/jawab"), pilih).await;
     let pertama: Uuid = sqlx::query_scalar(
         "SELECT id FROM keputusan WHERE ruang_id = $1 AND aktif AND jenis = 'keberatan_disetujui'",
     )
@@ -715,6 +709,7 @@ async fn pilihan_balasan_tidak_hilang(db: PgPool) {
 
     balas(&t, dua, "setuju").await;
     tafsirkan(&t, dua, "keberatan_disetujui").await;
+    let pilih = pilihan(&t, dua, true).await;
     let d = ok(&t, "POST", &format!("/api/kasus/{dua}/jawab"), pilih).await;
     assert_eq!(d["status"], "dijanjikan");
     let jumlah: i32 = sqlx::query_scalar(
@@ -746,33 +741,35 @@ async fn dua_balasan_berlawanan_ditanyakan(db: PgPool) {
     balas(&t, id, "tolak").await;
     balas(&t, id, "setuju").await;
     // Keduanya jelas sebelum sempat disinkronkan.
+    // Yang "ditolak" dikoreksi lebih dulu, supaya dialah yang ditanyakan lagi (yang tertua).
     let dua: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT id, kutipan FROM keputusan WHERE ruang_id = $1 AND kutipan LIKE 'Keberatan%'",
+        "SELECT id, kutipan FROM keputusan WHERE ruang_id = $1 AND kutipan LIKE 'Keberatan%'
+         ORDER BY kutipan DESC",
     )
     .bind(t.id)
     .fetch_all(&db)
     .await
     .unwrap();
-    let r = ruang(&db, t.id).await;
-    let mut tx = db.begin().await.unwrap();
+    // Satu transaksi per koreksi, seperti dua permintaan: urutan waktunya harus tegas.
     for (keputusan, kutipan) in dua {
         let arti = if kutipan.contains("ditolak") {
             "keberatan_ditolak"
         } else {
             "keberatan_disetujui"
         };
+        let mut tx = db.begin().await.unwrap();
         db::pesan::koreksi(&mut tx, t.id, keputusan, arti, None, None)
             .await
             .unwrap();
+        tx.commit().await.unwrap();
     }
+    let r = ruang(&db, t.id).await;
+    let mut tx = db.begin().await.unwrap();
     kasus::sinkron(&mut tx, &r).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(lihat(&t, id).await["status"], "terkirim");
     // Arti yang sama untuk keduanya menyelesaikannya.
     tafsirkan(&t, id, "keberatan_disetujui").await;
-    if lihat(&t, id).await["status"] == "terkirim" {
-        tafsirkan(&t, id, "keberatan_disetujui").await;
-    }
     assert_eq!(lihat(&t, id).await["status"], "dijanjikan");
 }
 
@@ -807,4 +804,150 @@ async fn letak_uang_menurut_jenis(db: PgPool) {
     assert_eq!(d["status"], "kembali");
     let sebab = d["riwayat"].as_array().unwrap().last().unwrap()["sebab"].to_string();
     assert!(sebab.contains("sheet Adjustment baris 2"), "{sebab}");
+}
+
+/// Jawaban atas "Balasan ini untuk yang mana?".
+async fn pilihan(t: &Toko, kasus: Uuid, ini: bool) -> Value {
+    let id = lihat(t, kasus).await["pertanyaan"]["keputusan_id"].clone();
+    json!({ "balasan_ini": ini, "keputusan_id": id })
+}
+
+#[sqlx::test]
+async fn balasan_yang_dipilih_untuk_tagihan_lain_tidak_menjawab(db: PgPool) {
+    let t = toko(&db).await;
+    let (satu, dua) = dua_terkirim(&db, &t).await;
+    balas(&t, satu, "setuju").await;
+    tafsirkan(&t, satu, "keberatan_disetujui").await;
+    // Dipilih untuk yang kedua: potongan pesanan ini milik yang pertama, jadi suratnya bisa disusun.
+    let pilih = pilihan(&t, dua, true).await;
+    ok(&t, "POST", &format!("/api/kasus/{dua}/jawab"), pilih).await;
+    maju(&t, 15).await;
+    assert_eq!(lihat(&t, satu).await["status"], "tanpa_jawaban");
+    assert_eq!(susun(&db, &t, satu).await.versi, 2);
+}
+
+#[sqlx::test]
+async fn balasan_bukan_untuk_tagihan_ini_disimpan(db: PgPool) {
+    let t = toko(&db).await;
+    let (satu, dua) = dua_terkirim(&db, &t).await;
+    balas(&t, satu, "setuju").await;
+    tafsirkan(&t, satu, "keberatan_disetujui").await;
+    let tolak = pilihan(&t, satu, false).await;
+    let d = ok(&t, "POST", &format!("/api/kasus/{satu}/jawab"), tolak).await;
+    assert_eq!(
+        (&d["status"], &d["pertanyaan"]),
+        (&json!("terkirim"), &Value::Null)
+    );
+    // Tagihan satunya tetap ditanya; pesannya tidak pindah sendiri.
+    assert_eq!(lihat(&t, dua).await["pertanyaan"]["cara"], "pilih_kasus");
+    maju(&t, 15).await;
+    assert_eq!(lihat(&t, satu).await["status"], "tanpa_jawaban");
+}
+
+#[sqlx::test]
+async fn balasan_ini_harus_menunjuk_yang_ditanyakan(db: PgPool) {
+    let t = toko(&db).await;
+    let (satu, _) = dua_terkirim(&db, &t).await;
+    balas(&t, satu, "setuju").await;
+    tafsirkan(&t, satu, "keberatan_disetujui").await;
+    let rute = format!("/api/kasus/{satu}/jawab");
+    for ini in [true, false] {
+        let lain = json!({ "balasan_ini": ini, "keputusan_id": Uuid::nil().to_string() });
+        let (kode, b) = minta(&t, "POST", &rute, lain).await;
+        assert_eq!((kode, &b["kode"]), (409, &json!("status_tidak_sah")), "{b}");
+        let (kode, _) = minta(&t, "POST", &rute, json!({ "balasan_ini": ini })).await;
+        assert_eq!(kode, 400);
+    }
+    assert_eq!(lihat(&t, satu).await["status"], "terkirim");
+}
+
+#[sqlx::test]
+async fn sisa_yang_tidak_terhitung_tidak_memakai_angka_lama(db: PgPool) {
+    let t = toko(&db).await;
+    let id = terkirim(&db, &t, "SIM-1001").await;
+    maju(&t, 15).await;
+    sqlx::query(
+        "UPDATE pesanan SET total_cocok = false WHERE ruang_id = $1 AND nomor = 'SIM-1001'",
+    )
+    .bind(t.id)
+    .execute(&db)
+    .await
+    .unwrap();
+    let (kode, _, isi) = berkas(&t, id).await;
+    assert_eq!(kode, 200);
+    assert!(
+        isi.contains("Sisa tagihan saat ini: belum bisa dihitung, periksa laporan\n"),
+        "{isi}"
+    );
+    let badan = json!({ "kasus_id": id.to_string() });
+    let (kode, b) = minta(&t, "POST", "/api/simulasi/cairkan", badan).await;
+    assert_eq!(kode, 409, "{b}");
+    assert!(
+        b["pesan"].as_str().unwrap().contains("belum bisa dihitung"),
+        "{b}"
+    );
+}
+
+#[sqlx::test]
+async fn berkas_memuat_semua_uang_masuk(db: PgPool) {
+    let t = toko(&db).await;
+    let nomor: String = sqlx::query_scalar(
+        "SELECT p.nomor FROM kasus k JOIN pesanan p ON p.id = k.pesanan_id
+         WHERE k.ruang_id = $1 AND k.jenis = 'klaim_belum_cair' AND k.status = 'siap'
+         ORDER BY p.nomor LIMIT 1",
+    )
+    .bind(t.id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let id = terkirim(&db, &t, &nomor).await;
+    maju(&t, 15).await;
+    sqlx::query(
+        "INSERT INTO komponen (ruang_id, laporan_id, pesanan_id, sheet, baris, nama, jumlah)
+         SELECT $1, l.id, p.id, 'Income', 91, 'Kompensasi', 1000 FROM laporan l, pesanan p
+         WHERE l.ruang_id = $1 AND p.ruang_id = $1 AND p.nomor = $2
+         ORDER BY l.sampai DESC LIMIT 1",
+    )
+    .bind(t.id)
+    .bind(&nomor)
+    .execute(&db)
+    .await
+    .unwrap();
+    // Yang pertama tanpa jenis; yang kedua berlabel potongan yang tidak ada di pesanan ini.
+    for (baris, tipe, jumlah) in [(92, "Penyesuaian", 500), (93, "Selisih Ongkos Kirim", 700)] {
+        sqlx::query(
+            "INSERT INTO penyesuaian
+               (ruang_id, laporan_id, nomor_pesanan, tanggal, tipe, jumlah, baris)
+             SELECT $1, id, $2, '2026-12-27', $3, $4, $5 FROM laporan
+             WHERE ruang_id = $1 ORDER BY sampai DESC LIMIT 1",
+        )
+        .bind(t.id)
+        .bind(&nomor)
+        .bind(tipe)
+        .bind(jumlah)
+        .bind(baris)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+    let (kode, _, isi) = berkas(&t, id).await;
+    assert_eq!(kode, 200);
+    let baris = |n: &str| {
+        isi.lines()
+            .find(|l| l.contains("Uang masuk") && l.contains(n))
+            .unwrap_or_else(|| panic!("{n}\n{isi}"))
+    };
+    assert!(
+        baris("Rp1.000 (").contains("sheet Income, baris 91)"),
+        "{isi}"
+    );
+    assert!(!baris("baris 91").contains("belum tentu"), "{isi}");
+    assert!(
+        baris("baris 92").ends_with("belum tentu untuk tagihan ini"),
+        "{isi}"
+    );
+    assert!(
+        baris("baris 93").ends_with("kelebihan kredit untuk tagihan lain"),
+        "{isi}"
+    );
 }

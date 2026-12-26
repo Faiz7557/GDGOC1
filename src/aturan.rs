@@ -211,16 +211,38 @@ fn kredit(d: &DataPesanan) -> impl Iterator<Item = &Angka> {
         .filter(|a| a.jumlah > NOL && !teks(a).contains("pph"))
 }
 
-/// Uang yang sudah masuk untuk satu jenis; yang beralamat kepadanya lebih dulu, lalu yang terbaru.
-pub(crate) fn uang_untuk(jenis: Jenis, d: &DataPesanan) -> Vec<&Angka> {
-    let mut uang: Vec<&Angka> = if jenis == Jenis::PphAgustus {
-        pengembalian_pph(d).collect()
+/// Uang yang sudah masuk untuk satu jenis, beserta catatan bila barisnya tidak menyebut jenis itu;
+/// yang beralamat kepadanya lebih dulu, lalu yang terbaru.
+pub(crate) fn uang_untuk(
+    jenis: Jenis,
+    d: &DataPesanan,
+    hari_ini: NaiveDate,
+) -> Vec<(&Angka, Option<&'static str>)> {
+    let mut uang: Vec<(&Angka, Option<&'static str>)> = if jenis == Jenis::PphAgustus {
+        pengembalian_pph(d).map(|a| (a, None)).collect()
     } else {
+        // Kelebihan kredit jenis lain hanya disebut bila jenis ini memang memakainya (R30).
+        let (sendiri, tersedia) = bagi(jenis, d, hari_ini);
+        let ini = sendiri[URUTAN.iter().position(|&j| j == jenis).unwrap_or(0)];
+        let meminjam = nilai(jenis, d, hari_ini, tersedia).1 > ini;
+        let lebih = |lain: Jenis| {
+            let dipakai = URUTAN.into_iter().zip(sendiri).find(|x| x.0 == lain);
+            dipakai.is_some_and(|(_, n)| jumlah(kredit(d).filter(|a| milik(a) == Some(lain))) > n)
+        };
+        let kompensasi = kolom(d, KOMPENSASI)
+            .filter(|a| a.jumlah > NOL && jenis == Jenis::KlaimBelumCair)
+            .map(|a| (a, None));
         kredit(d)
-            .filter(|a| milik(a).is_none_or(|j| j == jenis))
+            .filter_map(|a| match milik(a) {
+                None => Some((a, Some("belum tentu untuk tagihan ini"))),
+                Some(j) if j == jenis => Some((a, None)),
+                Some(j) => (meminjam && lebih(j))
+                    .then_some((a, Some("kelebihan kredit untuk tagihan lain"))),
+            })
+            .chain(kompensasi)
             .collect()
     };
-    uang.sort_by_key(|a| (milik(a) != Some(jenis), std::cmp::Reverse(a.tanggal)));
+    uang.sort_by_key(|(a, catatan)| (catatan.is_some(), std::cmp::Reverse(a.tanggal)));
     uang
 }
 
@@ -640,6 +662,15 @@ pub fn periksa(jenis: Jenis, d: &DataPesanan, hari_ini: NaiveDate) -> Hasil {
         };
         return Hasil { putusan, bukti };
     }
+    Hasil {
+        putusan: nilai(jenis, d, hari_ini, bagi(jenis, d, hari_ini).1).0,
+        bukti,
+    }
+}
+
+/// Pembagian kredit: yang dipakai tiap jenis dari kredit beralamatnya (urutan `URUTAN`), dan yang
+/// tersedia bagi `jenis`.
+fn bagi(jenis: Jenis, d: &DataPesanan, hari_ini: NaiveDate) -> ([Rupiah; 4], Rupiah) {
     // Kasus yang ditahan, ditunggu, atau ternyata sah tidak menghabiskan kredit.
     let dipakai = |j, tersedia| {
         if !ada_kasus(j, d) {
@@ -666,10 +697,7 @@ pub fn periksa(jenis: Jenis, d: &DataPesanan, hari_ini: NaiveDate) -> Hasil {
         }
         bersama = bersama - (dipakai(j, sendiri + bersama) - sendiri).max(NOL);
     }
-    Hasil {
-        putusan: nilai(jenis, d, hari_ini, tersedia).0,
-        bukti,
-    }
+    (sendiri, tersedia)
 }
 
 #[cfg(test)]

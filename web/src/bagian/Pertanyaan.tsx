@@ -103,9 +103,21 @@ export function Pertanyaan({ k, hariIni, modeAi, sibuk, kerja, peringatan, tutup
         )
       case 'pilih_kasus':
         return (
-          <button type="button" aria-disabled={sibuk} onClick={() => jawab({ balasan_ini: true })}>
-            Untuk tagihan ini
-          </button>
+          <div className="tombol">
+            {[
+              ['Untuk tagihan ini', true],
+              ['Bukan untuk tagihan ini', false],
+            ].map(([label, ini]) => (
+              <button
+                key={String(ini)}
+                type="button"
+                aria-disabled={sibuk}
+                onClick={() => jawab({ balasan_ini: ini, keputusan_id: p.keputusan_id })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         )
       case 'isi_angka': {
         const id = p.keputusan_id ?? disetujui?.keputusan_id

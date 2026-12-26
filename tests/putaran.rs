@@ -1423,6 +1423,34 @@ async fn tafsiran_memihak_sesudah_kiriman_jadi_keberatan(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn pesan_bertanggal_sebelum_surat_bukan_jawabannya(db: PgPool) {
+    let ruang = contoh_terbaca(&db).await;
+    kirimkan(&db, &ruang, "SIM-1001").await;
+    let teks = "Untuk kasus SIM-1001 kami berpihak kepada toko Anda.";
+    let entri = json!({ "entri": [{ "nomor_pesanan": "SIM-1001", "jenis": "banding_disetujui",
+        "nominal": null, "janji_hari_kerja": null, "kutipan": teks }] });
+    let balasan = Keluaran {
+        teks: Some(entri.to_string()),
+        ..Keluaran::default()
+    };
+    let (k, _) = dengan(&db, vec![balasan]);
+    // Ditempel sesudah surat, tetapi pesannya lebih tua.
+    let lama = Ruang {
+        hari_ini: ruang.hari_ini.pred_opt().unwrap(),
+        ..ruang
+    };
+    balas_platform(&db, &lama, teks, &k.otak).await;
+    let arti: String =
+        sqlx::query_scalar("SELECT jenis FROM keputusan WHERE ruang_id = $1 AND kutipan = $2")
+            .bind(ruang.id)
+            .bind(teks)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(arti, "banding_disetujui");
+}
+
+#[sqlx::test]
 async fn diambil_alih_tidak_mengulang_jejak_dan_narasi_ai_bertahan(db: PgPool) {
     let ruang = contoh_terbaca(&db).await;
     let k1001 = id_kasus(&db, &ruang, "SIM-1001").await;

@@ -374,7 +374,8 @@ pub async fn periksa_terakhir(tx: &mut PgConnection, ruang_id: Uuid) -> Result<V
     teks.map_or(Ok(Value::Null), json)
 }
 
-/// Nomor pesanan yang suratnya dikirim sebelum dokumen ini tercatat (R45).
+/// Nomor pesanan yang suratnya dikirim sebelum dokumen ini tercatat (R45), dengan tanggal kirim
+/// tidak sesudah tanggal pesannya.
 pub async fn sudah_dikirim(
     tx: &mut PgConnection,
     ruang_id: Uuid,
@@ -382,7 +383,7 @@ pub async fn sudah_dikirim(
 ) -> Result<HashSet<String>, Galat> {
     let nomor: Vec<String> = sqlx::query_scalar(
         "SELECT p.nomor FROM dokumen d
-         JOIN kiriman k ON k.ruang_id = $1 AND k.dibuat < d.dibuat
+         JOIN kiriman k ON k.ruang_id = $1 AND k.dibuat < d.dibuat AND k.tanggal <= d.tanggal
          JOIN surat s ON s.ruang_id = $1 AND s.id = k.surat_id
          JOIN kasus c ON c.ruang_id = $1 AND c.id = s.kasus_id
          JOIN pesanan p ON p.ruang_id = $1 AND p.id = c.pesanan_id

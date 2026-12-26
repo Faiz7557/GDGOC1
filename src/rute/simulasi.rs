@@ -116,7 +116,9 @@ pub async fn cairkan(
     if !sah.contains(&c.isi.status.as_str()) {
         return Err(Galat::StatusTidakSah);
     }
-    let nominal = surat::sisa(&mut tx, &ruang, &c).await?;
+    let nominal = surat::sisa(&mut tx, &ruang, &c)
+        .await?
+        .ok_or(Galat::SisaTidakDiketahui)?;
     if nominal.0 <= 0 {
         return Err(Galat::StatusTidakSah);
     }

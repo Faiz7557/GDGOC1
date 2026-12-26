@@ -295,6 +295,8 @@ struct Konteks<'a> {
     /// Balasan yang boleh diterapkan. Dicocokkan lewat nomor pesanan, jadi bila dua kasusnya
     /// terkirim, hanya yang sudah dipilih penjual.
     boleh: Vec<Uuid>,
+    /// Balasan yang menurut penjual milik tagihan lain atau bukan milik tagihan ini.
+    bukan: Vec<Uuid>,
 }
 
 fn balasan(k: &Konteks) -> Option<(JenisKeputusan, NaiveDate, Option<NaiveDate>)> {
@@ -322,10 +324,11 @@ fn menjawab(p: &Keputusan, kiriman: &db::kasus::Terkirim) -> bool {
 }
 
 /// Platform sudah bersuara sesudah dikirim, meski artinya belum pasti.
-fn dijawab(data: &DataPesanan, kiriman: &db::kasus::Terkirim) -> bool {
+fn dijawab(data: &DataPesanan, kiriman: &db::kasus::Terkirim, bukan: &[Uuid]) -> bool {
     use JenisKeputusan::*;
     data.keputusan.iter().any(|p| {
         menjawab(p, kiriman)
+            && !matches!(p.sumber, Sumber::Keputusan(id) if bukan.contains(&id))
             && matches!(
                 p.jenis,
                 KeberatanDisetujui | KeberatanDitolak | MintaBukti | TidakJelas
@@ -393,7 +396,9 @@ fn berikut(kini: &Isi, k: &Konteks) -> Result<Option<(Isi, &'static str)>, Galat
             _ => k
                 .kiriman
                 .filter(|kiriman| {
-                    status == Terkirim && k.hari_ini > kiriman.batas && !dijawab(k.data, kiriman)
+                    status == Terkirim
+                        && k.hari_ini > kiriman.batas
+                        && !dijawab(k.data, kiriman, &k.bukan)
                 })
                 .map(|_| (dengan(TanpaJawaban), "lewat batas tanggapan")),
         },
@@ -442,6 +447,13 @@ pub async fn sinkron(tx: &mut PgConnection, ruang: &Ruang) -> Result<Vec<Perubah
                 pemilih(&semua, *pesanan_id, *dokumen).map_or(pemilik[..] == [*id], |p| p == *id)
             })
         };
+        let ditolak = daftar(k, BUKAN);
+        let bukan = |b: &Uuid| {
+            asal.get(b).is_some_and(|(dokumen, _)| {
+                ditolak.contains(dokumen)
+                    || pemilih(&semua, *pesanan_id, *dokumen).is_some_and(|p| p != *id)
+            })
+        };
         let konteks = Konteks {
             data,
             putusan: h.putusan,
@@ -449,6 +461,9 @@ pub async fn sinkron(tx: &mut PgConnection, ruang: &Ruang) -> Result<Vec<Perubah
             kiriman: dikirim,
             boleh: dikirim.map_or_else(Vec::new, |kiriman| {
                 kiriman.sesudah.iter().copied().filter(boleh).collect()
+            }),
+            bukan: dikirim.map_or_else(Vec::new, |kiriman| {
+                kiriman.sesudah.iter().copied().filter(bukan).collect()
             }),
         };
         let mut isi = awal.clone();
@@ -461,9 +476,9 @@ pub async fn sinkron(tx: &mut PgConnection, ruang: &Ruang) -> Result<Vec<Perubah
             };
             let mut sebab = sebab.to_string();
             if baru.status == Status::Kembali.nama()
-                && let Some(u) = uang_masuk(tx, ruang.id, jenis, data).await?.first()
+                && let Some(u) = uang_masuk(tx, ruang, jenis, data).await?.first()
             {
-                let letak = format!("{}, sheet Adjustment baris {}", u.laporan, u.baris);
+                let letak = format!("{}, sheet {} baris {}", u.laporan, u.sheet, u.baris);
                 sebab = format!("{sebab}: {letak}");
             }
             terapkan(tx, ruang.id, *id, kini, &baru, Pelaku::Sistem, &sebab).await?;
@@ -529,17 +544,20 @@ pub async fn sinkron(tx: &mut PgConnection, ruang: &Ruang) -> Result<Vec<Perubah
     Ok(hasil)
 }
 
-/// Pesan balasan yang sudah dinyatakan penjual sebagai milik kasus ini.
-fn dipilih(k: &Kasus) -> Vec<Uuid> {
+/// Kunci `kasus.jawaban`: pesan yang menurut penjual milik, atau bukan milik, tagihan ini.
+const MILIK: &str = "balasan";
+const BUKAN: &str = "bukan_balasan";
+
+fn daftar(k: &Kasus, kunci: &str) -> Vec<Uuid> {
     let jawaban: Value = serde_json::from_str(&k.jawaban).unwrap_or_default();
-    let daftar = jawaban["balasan"].as_array().into_iter().flatten();
+    let daftar = jawaban[kunci].as_array().into_iter().flatten();
     daftar.filter_map(|d| d.as_str()?.parse().ok()).collect()
 }
 
 fn pemilih(semua: &[Kasus], pesanan_id: Option<Uuid>, dokumen: Uuid) -> Option<Uuid> {
     semua
         .iter()
-        .find(|x| x.pesanan_id == pesanan_id && dipilih(x).contains(&dokumen))
+        .find(|x| x.pesanan_id == pesanan_id && daftar(x, MILIK).contains(&dokumen))
         .map(|x| x.id)
 }
 
@@ -573,41 +591,56 @@ pub(crate) struct UangMasuk {
     pub tanggal: Option<NaiveDate>,
     pub jumlah: i64,
     pub laporan: String,
+    pub sheet: String,
     pub baris: i32,
+    pub catatan: Option<&'static str>,
 }
 
-/// Penyesuaian yang memuat uang kasus ini, supaya riwayat dan berkas sengketa bisa menunjuknya.
+/// Baris yang memuat uang kasus ini, supaya riwayat dan berkas sengketa bisa menunjuknya.
 pub(crate) async fn uang_masuk(
     tx: &mut PgConnection,
-    ruang_id: Uuid,
+    ruang: &Ruang,
     jenis: Jenis,
     data: &DataPesanan,
 ) -> Result<Vec<UangMasuk>, Galat> {
-    let ids: Vec<i64> = uang_untuk(jenis, data)
-        .into_iter()
-        .filter_map(|a| match a.sumber {
+    let uang = uang_untuk(jenis, data, ruang.hari_ini);
+    let komponen: Vec<Option<i64>> = uang
+        .iter()
+        .map(|(a, _)| match a.sumber {
+            Sumber::Komponen(i) => Some(i),
+            _ => None,
+        })
+        .collect();
+    let penyesuaian: Vec<Option<i64>> = uang
+        .iter()
+        .map(|(a, _)| match a.sumber {
             Sumber::Penyesuaian(i) => Some(i),
             _ => None,
         })
         .collect();
-    let baris: Vec<(Option<NaiveDate>, i64, String, i32)> = sqlx::query_as(
-        "SELECT a.tanggal, a.jumlah, l.nama, a.baris
-         FROM UNNEST($2::bigint[]) WITH ORDINALITY AS x(id, urut)
-         JOIN penyesuaian a ON a.ruang_id = $1 AND a.id = x.id
-         JOIN laporan l ON l.ruang_id = $1 AND l.id = a.laporan_id
+    let letak: Vec<(String, String, i32)> = sqlx::query_as(
+        "SELECT l.nama, coalesce(c.sheet, 'Adjustment'), coalesce(c.baris, a.baris)
+         FROM UNNEST($2::bigint[], $3::bigint[]) WITH ORDINALITY AS x(komponen, penyesuaian, urut)
+         LEFT JOIN komponen c ON c.ruang_id = $1 AND c.id = x.komponen
+         LEFT JOIN penyesuaian a ON a.ruang_id = $1 AND a.id = x.penyesuaian
+         JOIN laporan l ON l.ruang_id = $1 AND l.id = coalesce(c.laporan_id, a.laporan_id)
          ORDER BY x.urut",
     )
-    .bind(ruang_id)
-    .bind(ids)
+    .bind(ruang.id)
+    .bind(komponen)
+    .bind(penyesuaian)
     .fetch_all(tx)
     .await?;
-    Ok(baris
+    Ok(uang
         .into_iter()
-        .map(|(tanggal, jumlah, laporan, baris)| UangMasuk {
-            tanggal,
-            jumlah,
+        .zip(letak)
+        .map(|((a, catatan), (laporan, sheet, baris))| UangMasuk {
+            tanggal: a.tanggal,
+            jumlah: a.jumlah.0,
             laporan,
+            sheet,
             baris,
+            catatan,
         })
         .collect())
 }
@@ -647,15 +680,14 @@ pub async fn balasan_menggantung(
     .bind(kasus_id)
     .fetch_all(tx)
     .await?;
-    let pesanan_id = semua
-        .iter()
-        .find(|x| x.id == kasus_id)
-        .and_then(|x| x.pesanan_id);
-    // (baris, pemilih, jumlah kasus yang bisa dijawabnya)
+    let ini = semua.iter().find(|x| x.id == kasus_id);
+    let pesanan_id = ini.and_then(|x| x.pesanan_id);
+    let ditolak = ini.map_or_else(Vec::new, |x| daftar(x, BUKAN));
+    // (baris, dokumen, apakah sudah pasti milik kasus ini)
     let milik: Vec<_> = baris
         .into_iter()
         .filter_map(|b| {
-            let (dokumen, pemilik) = asal.get(&b.0)?;
+            let (dokumen, pemilik) = asal.get(&b.0).filter(|a| !ditolak.contains(&a.0))?;
             let dipilih = pemilih(&semua, pesanan_id, *dokumen);
             (dipilih.map_or(pemilik.contains(&kasus_id), |p| p == kasus_id)).then_some((
                 b,
@@ -698,11 +730,13 @@ pub async fn pilih_balasan(
     ruang_id: Uuid,
     kasus: &Kasus,
     balasan: &Menggantung,
+    milik: bool,
 ) -> Result<(), Galat> {
-    let mut daftar = dipilih(kasus);
-    daftar.push(balasan.dokumen_id);
-    let daftar: Vec<String> = daftar.iter().map(Uuid::to_string).collect();
-    let jawaban = serde_json::json!({ "balasan": daftar }).to_string();
+    let kunci = if milik { MILIK } else { BUKAN };
+    let mut pesan = daftar(kasus, kunci);
+    pesan.push(balasan.dokumen_id);
+    let pesan: Vec<String> = pesan.iter().map(Uuid::to_string).collect();
+    let jawaban = serde_json::json!({ kunci: pesan }).to_string();
     db::kasus::jawab(tx, ruang_id, kasus.id, &jawaban).await
 }
 

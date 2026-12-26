@@ -361,12 +361,14 @@ test('balasan yang menggantung ditanyakan saat terkirim', async () => {
   await page.goto('/#kasus/x')
   await expect(page.getByRole('button', { name: 'Cairkan dananya' })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Balas:/ })).toHaveCount(0)
-  await tanya.getByRole('button', { name: 'Untuk tagihan ini' }).click()
+  await tanya.getByRole('button', { name: 'Untuk tagihan ini', exact: true }).click()
+  await tanya.getByRole('button', { name: 'Bukan untuk tagihan ini' }).click()
   cara = 'pilih_arti_balasan'
   await page.reload()
   await tanya.getByRole('button', { name: 'Ditolak' }).click()
   await expect.poll(() => dikirim).toEqual([
-    ['/api/kasus/x/jawab', { balasan_ini: true }],
+    ['/api/kasus/x/jawab', { balasan_ini: true, keputusan_id: 'kp' }],
+    ['/api/kasus/x/jawab', { balasan_ini: false, keputusan_id: 'kp' }],
     ['/api/keputusan/kp/koreksi', { jenis: 'keberatan_ditolak', nominal: null, nomor_pesanan: null }],
   ])
   await page.unroute(/\/api\/(kasus|keputusan)/)
