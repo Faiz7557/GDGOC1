@@ -175,7 +175,7 @@ async fn narasi_berangka_ditolak(db: PgPool) {
     ] {
         for penulis in [Penulis::Ai, Penulis::Penjual] {
             let hasil = susun(&db, &t, id, narasi, penulis).await;
-            assert!(matches!(hasil, Err(Galat::MasukanSalah)), "{narasi}");
+            assert!(matches!(hasil, Err(Galat::NarasiDitolak(_))), "{narasi}");
         }
         let rute = format!("/api/kasus/{id}/surat");
         let (kode, b) = kirim(&t, "POST", &rute, json!({ "narasi": narasi })).await;
@@ -352,7 +352,7 @@ async fn tidak_ada_alat_yang_mengubah_izin(db: PgPool) {
                     json!({ "keputusan_id": keputusan.to_string(), "jenis": "banding_ditolak", "alasan": "x" })
                 }
                 "minta_bukti" => {
-                    json!({ "kasus_id": kasus.to_string(), "pertanyaan": "Ada foto?" })
+                    json!({ "daftar": [{ "kasus_id": kasus.to_string(), "pertanyaan": "Ada foto?" }] })
                 }
                 "susun_surat" => {
                     json!({ "daftar": [{ "kasus_id": kasus.to_string(), "narasi": "Mohon ditinjau lagi." }] })
@@ -848,7 +848,7 @@ async fn narasi_tidak_bisa_disusupi(db: PgPool) {
     ] {
         for penulis in [Penulis::Ai, Penulis::Penjual] {
             let hasil = susun(&db, &t, id, narasi, penulis).await;
-            assert!(matches!(hasil, Err(Galat::MasukanSalah)), "{narasi}");
+            assert!(matches!(hasil, Err(Galat::NarasiDitolak(_))), "{narasi}");
         }
     }
     assert_eq!(hitung(&db, "surat").await, 0);

@@ -69,6 +69,10 @@ fn peristiwa(p: Peristiwa) -> Result<Event, Infallible> {
             "galat",
             json!({ "kode": "agen_sedang_jalan", "pesan": "AI masih bekerja. Tunggu sebentar." }),
         ),
+        Peristiwa::Galat(Galat::JalanDiganti) => (
+            "galat",
+            json!({ "kode": "jalan_diganti", "pesan": "Pemeriksaan ini diganti yang lebih baru." }),
+        ),
         Peristiwa::Galat(e) => {
             eprintln!("jalan: {e:?}");
             (

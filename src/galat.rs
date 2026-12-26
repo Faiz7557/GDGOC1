@@ -11,6 +11,8 @@ pub enum Galat {
     KolomHilang(&'static str),
     AngkaSalah,
     MasukanSalah,
+    /// Narasi surat ditolak saringan; isinya sebab untuk penjual.
+    NarasiDitolak(&'static str),
     TidakAda,
     MetodeSalah,
     AsalDitolak,
@@ -56,6 +58,7 @@ impl IntoResponse for Galat {
                 "Ada angka yang tidak bisa dibaca.",
             ),
             MasukanSalah => (S::BAD_REQUEST, "masukan_salah", "Isian belum benar."),
+            NarasiDitolak(pesan) => (S::BAD_REQUEST, "masukan_salah", pesan),
             TidakAda => (S::NOT_FOUND, "tidak_ada", "Data tidak ditemukan."),
             MetodeSalah => (S::METHOD_NOT_ALLOWED, "tidak_ada", "Data tidak ditemukan."),
             AsalDitolak => (

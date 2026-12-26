@@ -104,8 +104,12 @@ pub const DAFTAR: &[Alat] = &[
     },
     Alat {
         nama: "minta_bukti",
-        keterangan: "Tanyakan bukti kepada penjual untuk kasus ditahan, tanpa angka.",
-        parameter: || objek(json!({ "kasus_id": teks_skema(), "pertanyaan": teks_skema() })),
+        keterangan: "Tanyakan bukti kepada penjual untuk sampai 6 kasus ditahan sekaligus, \
+                     tanpa angka.",
+        parameter: || {
+            let satu = objek(json!({ "kasus_id": teks_skema(), "pertanyaan": teks_skema() }));
+            objek(json!({ "daftar": { "type": "array", "items": satu } }))
+        },
     },
     Alat {
         nama: "susun_surat",
@@ -247,11 +251,14 @@ pub async fn jalankan(
             None => salah(),
         },
         "tafsirkan_pesan" => tafsirkan(tx, ruang, &a).await?,
-        "minta_bukti" => {
-            let id = a["kasus_id"].as_str().into_iter();
-            judul = sebut(tx, ruang, &judul, "Meminta bukti", id).await?;
-            bukti(tx, ruang, &a).await?
-        }
+        "minta_bukti" => match kelompok(&a["daftar"]) {
+            Some(d) => {
+                let ids = d.iter().filter_map(|x| x["kasus_id"].as_str());
+                judul = sebut(tx, ruang, &judul, "Meminta bukti", ids).await?;
+                minta(tx, ruang, d).await?
+            }
+            None => salah(),
+        },
         "susun_surat" => match kelompok(&a["daftar"]) {
             Some(d) => {
                 let ids = d.iter().filter_map(|x| x["kasus_id"].as_str());
@@ -329,14 +336,27 @@ async fn petunjuk(tx: &mut PgConnection, ruang: &Ruang) -> Result<Value, Galat> 
     semua.sort_by_key(|k| {
         !["ditahan", "siap", "tanpa_jawaban"].contains(&k["status"].as_str().unwrap_or(""))
     });
-    let daftar: Vec<Value> = semua
-        .iter()
-        .take(MAKS_DAFTAR)
-        .map(|k| {
+    // Buktinya disertakan supaya kasus biasa tidak perlu digali satu per satu.
+    let mut daftar = Vec::new();
+    for k in semua.iter().take(MAKS_DAFTAR) {
+        let pesan = match k["nomor_pesanan"].as_str() {
+            Some(n) => db::jalan::cari_pesan(tx, ruang.id, Some(n), None).await?,
+            None => vec![],
+        };
+        let bukti: Vec<Value> = pesan
+            .iter()
+            .take(2)
+            .map(|p| {
+                json!({ "keputusan_id": p.keputusan_id.to_string(), "arti": p.jenis,
+                        "kutipan": kutip(&p.kutipan) })
+            })
+            .collect();
+        daftar.push(
             json!({ "id": k["id"], "nomor": k["nomor_pesanan"], "jenis": k["jenis"],
-                    "status": k["status"], "butuh": k["butuh"] })
-        })
-        .collect();
+                    "status": k["status"], "butuh": k["butuh"], "pesan": pesan.len(),
+                    "bukti": bukti }),
+        );
+    }
     Ok(json!({ "teks": format!("{jumlah} kasus dicatat."), "kasus": daftar }))
 }
 
@@ -500,7 +520,7 @@ async fn susun(
         }
         let narasi = satu["narasi"].as_str().unwrap_or("");
         let mut hasil = susun_satu(tx, ruang, id, narasi, Penulis::Ai).await;
-        if matches!(hasil, Err(Galat::MasukanSalah)) {
+        if matches!(hasil, Err(Galat::NarasiDitolak(_))) {
             if db::surat::pernah_ditolak(tx, ruang.id, jalan_id, teks).await? {
                 let templat = surat::templat(jenis);
                 hasil = susun_satu(tx, ruang, id, templat, Penulis::Templat).await;
@@ -510,7 +530,7 @@ async fn susun(
         }
         match hasil {
             Ok(()) => disusun.push(id),
-            Err(Galat::MasukanSalah) => gagal(
+            Err(Galat::NarasiDitolak(_)) => gagal(
                 "narasi_ditolak",
                 "Tulis ulang tanpa angka, janji hasil, atau ancaman.",
             ),
@@ -717,12 +737,14 @@ async fn tafsirkan(tx: &mut PgConnection, ruang: &Ruang, a: &Value) -> Result<Va
             jenis,
             JenisKeputusan::BukanKeputusan | JenisKeputusan::MintaBukti
         ) && db::jalan::ada_persetujuan(tx, ruang.id, &lama.nomor_pesanan, lama.tanggal).await?;
-    if entri.jenis != jenis || menghidupkan {
+    // Selain ditolak, pemeriksa hanya boleh membetulkan arti memihak tanpa pokok (R47).
+    if entri.jenis == JenisKeputusan::TidakJelas || menghidupkan {
         return Ok(galat(
             "bertentangan_dengan_pesan",
             "Arti itu tidak didukung kalimat pesannya. Minta bukti ke penjual.",
         ));
     }
+    let arti = db::kasus::nama_arti(entri.jenis);
     db::jalan::matikan_keputusan(tx, ruang.id, id).await?;
     let baru = [(lama.dokumen_id, lama.tanggal, entri)];
     db::kasus::simpan_keputusan(tx, ruang.id, &baru, &[lama.dokumen_id], "ai").await?;
@@ -732,9 +754,30 @@ async fn tafsirkan(tx: &mut PgConnection, ruang: &Ruang, a: &Value) -> Result<Va
         .filter(|t| surat::saring(t) != Some(Cela::Angka));
     Ok(json!({
         "teks": format!("Pesan tentang {} sudah dicatat.", lama.nomor_pesanan),
-        "arti": a["jenis"],
+        "arti": arti,
         "alasan": alasan.map(kutip),
     }))
+}
+
+async fn minta(tx: &mut PgConnection, ruang: &Ruang, daftar: &[Value]) -> Result<Value, Galat> {
+    let (mut tanya, mut rincian) = (Vec::new(), Vec::new());
+    for satu in daftar {
+        let mut h = bukti(tx, ruang, satu).await?;
+        if h.get("galat").is_some() {
+            h["kasus_id"] = satu["kasus_id"].clone();
+            rincian.push(h);
+        } else {
+            tanya.push(h["teks"].as_str().unwrap_or("").to_string());
+        }
+    }
+    if tanya.is_empty() {
+        let h = rincian.first().cloned().unwrap_or_else(salah);
+        return Ok(
+            json!({ "galat": h["galat"], "saran": h["saran"], "teks": h["teks"],
+                          "rincian": rincian }),
+        );
+    }
+    Ok(json!({ "teks": tanya.join(" "), "rincian": rincian }))
 }
 
 async fn bukti(tx: &mut PgConnection, ruang: &Ruang, a: &Value) -> Result<Value, Galat> {

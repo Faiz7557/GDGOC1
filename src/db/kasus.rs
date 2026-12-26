@@ -49,6 +49,10 @@ pub fn arti_dari(nama: &str) -> Option<JenisKeputusan> {
     NAMA_ARTI.iter().find(|a| a.1 == nama).map(|a| a.0)
 }
 
+pub fn nama_arti(jenis: JenisKeputusan) -> Option<&'static str> {
+    NAMA_ARTI.iter().find(|a| a.0 == jenis).map(|a| a.1)
+}
+
 pub async fn semua(tx: &mut PgConnection, ruang_id: Uuid) -> Result<Vec<Kasus>, Galat> {
     Ok(sqlx::query_as(
         "SELECT id, pesanan_id, jenis, jawaban::text AS jawaban, status, nominal, jalur, butuh,

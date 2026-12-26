@@ -230,6 +230,18 @@ pub async fn terbaca(
     .await?)
 }
 
+/// Percobaan AI penyelidik sejak jalan yang sedang aktif dimulai, termasuk 429 dan ulangan.
+pub async fn percobaan_selidik(tx: &mut PgConnection, ruang_id: Uuid) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM pemakaian_ai WHERE ruang_id = $1 AND tujuan = 'selidik'
+           AND dibuat >= (SELECT max(dibuat) FROM jalan
+                          WHERE ruang_id = $1 AND status = 'jalan' AND jenis <> 'kirim')",
+    )
+    .bind(ruang_id)
+    .fetch_one(tx)
+    .await
+}
+
 pub async fn sudah_lihat_petunjuk(
     tx: &mut PgConnection,
     ruang_id: Uuid,

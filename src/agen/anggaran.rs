@@ -4,6 +4,7 @@ use super::{
     GalatOtak, Keluaran, Masukan, Otak, Pakai,
     gemini::{self, Tagih},
 };
+use crate::db;
 use sqlx::PgPool;
 use std::time::Instant;
 use uuid::Uuid;
@@ -12,6 +13,8 @@ use uuid::Uuid;
 const BATAS_RUANG: i64 = 300_000_000;
 /// R40: kuota paket gratis dipakai bersama, jadi percobaan (juga yang kena 429) dibatasi.
 const BATAS_PANGGILAN_HARIAN: i64 = 60;
+/// R46: percobaan AI penyelidik per jalan.
+pub(super) const MAKS_SELIDIK: i64 = 12;
 // R32: Gemini 3 memakai paling banyak 1.120 token per gambar pada resolusi bawaan
 // (ai.google.dev/gemini-api/docs/media-resolution).
 const TOKEN_GAMBAR: i64 = 1_120;
@@ -129,6 +132,8 @@ async fn pesan(
             == 1;
         // Sesudah UPDATE di atas, jadi baris ruang sudah terkunci saat dihitung.
         let muat = muat_ruang
+            && (tujuan != "selidik"
+                || db::jalan::percobaan_selidik(&mut tx, ruang).await? < MAKS_SELIDIK)
             && sqlx::query_scalar::<_, i64>(
                 "SELECT count(*) FROM pemakaian_ai
                  WHERE ruang_id = $1 AND dibuat > now() - interval '24 hours'",

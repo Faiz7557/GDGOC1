@@ -5,8 +5,9 @@ use futures_util::{Stream, StreamExt};
 use penagih_hak::{
     Keadaan,
     agen::{
-        Keluaran, Otak, Pakai, Panggilan, Rekaman,
+        GalatOtak, Keluaran, Masukan, Otak, Pakai, Panggilan, Rekaman, Tujuan,
         alat::{self, DAFTAR},
+        anggaran::panggil_berbayar,
         baca::baca_semua,
         putaran::{self, JenisJalan, Peristiwa},
     },
@@ -198,8 +199,8 @@ async fn periksa_toko_contoh(db: PgPool) {
             panggil(
                 9,
                 "minta_bukti",
-                json!({ "kasus_id": id_kasus(&db, &ruang, "SIM-1007").await,
-                        "pertanyaan": "Ada foto paketnya di atas timbangan?" }),
+                json!({ "daftar": [{ "kasus_id": id_kasus(&db, &ruang, "SIM-1007").await,
+                        "pertanyaan": "Ada foto paketnya di atas timbangan?" }] }),
             ),
             panggil(10, "susun_surat", surat),
             panggil(11, "kirim_surat", json!({ "kasus_id": k1008 })),
@@ -418,10 +419,17 @@ async fn aliran_sse(db: PgPool) {
 #[sqlx::test]
 async fn langkah_ke_31_ditutup(db: PgPool) {
     let ruang = contoh_terbaca(&db).await;
-    let mut balasan = vec![rencana(1)];
-    balasan.extend((2..40).map(|n| panggil(n, "cek_aturan", json!({ "jenis": "pph_agustus" }))));
-    let (k, rekaman) = dengan(&db, balasan);
+    let (k, rekaman) = dengan(&db, vec![]);
     let jalan = mulai(&db, &ruang).await;
+    sqlx::query(
+        "INSERT INTO langkah (ruang_id, jalan_id, nomor, judul, hasil, item)
+         SELECT $1, $2, n, 'x', '{}', '[]' FROM generate_series(1, 30) n",
+    )
+    .bind(ruang.id)
+    .bind(jalan)
+    .execute(&db)
+    .await
+    .unwrap();
     jalankan(&k, &ruang, jalan).await;
     let j = lihat(&db, &ruang, jalan).await;
     let nama = alat_langkah(&j);
@@ -434,7 +442,7 @@ async fn langkah_ke_31_ditutup(db: PgPool) {
         "{teks}"
     );
     assert!(teks.contains("siap ditagih"), "{teks}");
-    assert_eq!(rekaman.diterima().len(), 30);
+    assert!(rekaman.diterima().is_empty());
 }
 
 #[sqlx::test]
@@ -570,7 +578,7 @@ async fn id_kasus_ruang_lain_ditolak_alat(db: PgPool) {
         ("periksa_kasus", json!({ "kasus_ids": [asing] })),
         (
             "minta_bukti",
-            json!({ "kasus_id": asing, "pertanyaan": "Ada fotonya?" }),
+            json!({ "daftar": [{ "kasus_id": asing, "pertanyaan": "Ada fotonya?" }] }),
         ),
         (
             "tafsirkan_pesan",
@@ -590,7 +598,7 @@ async fn id_kasus_ruang_lain_ditolak_alat(db: PgPool) {
         &db,
         &ruang,
         "minta_bukti",
-        json!({ "kasus_id": sendiri, "pertanyaan": "Ada bukti Rp 24.000?" }),
+        json!({ "daftar": [{ "kasus_id": sendiri, "pertanyaan": "Ada bukti Rp 24.000?" }] }),
     )
     .await;
     assert_eq!(h["galat"], "memuat_angka");
@@ -866,7 +874,8 @@ async fn catatan_hanya_saat_ditahan(db: PgPool) {
     tx.commit().await.unwrap();
     let id = id_kasus(&db, &ruang, "SIM-1007").await;
     let tanya = "Ada foto paket SIM-1007 di atas timbangan?";
-    let argumen = json!({ "kasus_id": id, "pertanyaan": format!("\u{0}{tanya}\u{7}") });
+    let pertanyaan = format!("\u{0}{tanya}\u{7}");
+    let argumen = json!({ "daftar": [{ "kasus_id": id, "pertanyaan": pertanyaan }] });
     let h = alat_langsung(&db, &ruang, "minta_bukti", argumen).await;
     assert_eq!(h["teks"], tanya);
     let rute = format!("/api/kasus/{id}");
@@ -890,10 +899,12 @@ async fn catatan_hanya_saat_ditahan(db: PgPool) {
 async fn keluaran_lama_dipendekkan(db: PgPool) {
     let ruang = contoh_terbaca(&db).await;
     let lihat_1008 = |n| panggil(n, "lihat_pesanan", json!({ "nomor": "SIM-1008" }));
+    let tanya = json!({ "daftar": [{ "kasus_id": id_kasus(&db, &ruang, "SIM-1007").await,
+                                     "pertanyaan": "Ada foto paketnya?" }] });
     let balasan = vec![
         rencana(1),
         lihat_1008(2),
-        panggil(3, "lihat_pesanan", json!({ "nomor": "SIM-1007" })),
+        panggil(3, "minta_bukti", tanya),
         lihat_1008(4),
         panggil(5, "lihat_petunjuk", json!({})),
         tutup(6),
@@ -911,10 +922,7 @@ async fn keluaran_lama_dipendekkan(db: PgPool) {
         jawab(4)["response"],
         json!({ "teks": "Diganti hasil yang lebih baru." })
     );
-    assert!(
-        jawab(6)["response"]["komponen"].is_array(),
-        "argumen lain tetap utuh"
-    );
+    assert_eq!(jawab(6)["name"], "minta_bukti", "panggilan lain tetap utuh");
     assert!(
         jawab(8)["response"]["komponen"].is_array(),
         "yang terbaru tetap utuh"
@@ -933,7 +941,10 @@ async fn teks_ai_tanpa_angka_dan_janji(db: PgPool) {
         "Dijamin cair, ada fotonya?",
     ] {
         for (nama, argumen) in [
-            ("minta_bukti", json!({ "kasus_id": id, "pertanyaan": teks })),
+            (
+                "minta_bukti",
+                json!({ "daftar": [{ "kasus_id": id, "pertanyaan": teks }] }),
+            ),
             (
                 "buat_rencana",
                 json!({ "langkah": ["Cari", teks, "Rangkum"] }),
@@ -947,7 +958,7 @@ async fn teks_ai_tanpa_angka_dan_janji(db: PgPool) {
             );
         }
     }
-    let boleh = json!({ "kasus_id": id, "pertanyaan": "Ada foto paket SIM-1007?" });
+    let boleh = json!({ "daftar": [{ "kasus_id": id, "pertanyaan": "Ada foto paket SIM-1007?" }] });
     let h = alat_langsung(&db, &ruang, "minta_bukti", boleh).await;
     assert_eq!(h.get("galat"), None, "{h}");
 }
@@ -1047,7 +1058,7 @@ async fn jejak_menunjuk_kasusnya(db: PgPool) {
             panggil(
                 6,
                 "minta_bukti",
-                json!({ "kasus_id": id[2], "pertanyaan": "Ada foto timbangannya?" }),
+                json!({ "daftar": [{ "kasus_id": id[2], "pertanyaan": "Ada foto timbangannya?" }] }),
             ),
             tutup(7),
         ],
@@ -1074,4 +1085,257 @@ async fn jejak_menunjuk_kasusnya(db: PgPool) {
     );
     let banyak = j["langkah"][2]["hasil"]["teks"].as_str().unwrap();
     assert!(banyak.contains("siap ditagih"), "{banyak}");
+}
+
+/// Toko contoh yang hanya pesan SIM-1008-nya dibaca AI, dengan arti `jenis`.
+async fn baca_1008(db: &PgPool, jenis: &str) -> (Ruang, String) {
+    let ruang = contoh(db).await;
+    let teks: String = sqlx::query_scalar(
+        "DELETE FROM dokumen WHERE ruang_id = $1 AND teks LIKE '%SIM-1008%' RETURNING teks",
+    )
+    .bind(ruang.id)
+    .fetch_one(db)
+    .await
+    .unwrap();
+    baca_semua(db, &ruang, &Otak::Mati, None).await.unwrap();
+    pesan_baru(db, &ruang, &teks).await;
+    let entri = json!({ "entri": [{ "nomor_pesanan": "SIM-1008", "jenis": jenis, "nominal": null,
+        "janji_hari_kerja": null,
+        "kutipan": "Untuk kasus SIM-1008 kami berpihak kepada toko Anda." }] });
+    let balasan = Keluaran {
+        teks: Some(entri.to_string()),
+        ..Keluaran::default()
+    };
+    let (k, _) = dengan(db, vec![balasan]);
+    baca_semua(db, &ruang, &k.otak, None).await.unwrap();
+    let mut tx = db.begin().await.unwrap();
+    kasus::sinkron(&mut tx, &ruang).await.unwrap();
+    tx.commit().await.unwrap();
+    let arti = sqlx::query_scalar(
+        "SELECT jenis::text FROM keputusan
+         WHERE ruang_id = $1 AND aktif AND nomor_pesanan = 'SIM-1008'",
+    )
+    .bind(ruang.id)
+    .fetch_one(db)
+    .await
+    .unwrap();
+    (ruang, arti)
+}
+
+#[sqlx::test]
+async fn memihak_tanpa_pokok_selalu_banding(db: PgPool) {
+    for jenis in [
+        "klaim_disetujui",
+        "keberatan_disetujui",
+        "banding_disetujui",
+    ] {
+        let (ruang, arti) = baca_1008(&db, jenis).await;
+        assert_eq!(arti, "banding_disetujui", "{jenis}");
+        assert_eq!(angka(&db, SIAP, &ruang).await, 6_088_000, "{jenis}");
+    }
+    let (_, arti) = baca_1008(&db, "klaim_ditolak").await;
+    assert_eq!(arti, "tidak_jelas");
+
+    for jenis in ["klaim_disetujui", "keberatan_disetujui", "klaim_ditolak"] {
+        let ruang = contoh_terbaca(&db).await;
+        let id = id_keputusan(&db, &ruang, "SIM-1008").await;
+        let argumen = json!({ "keputusan_id": id, "jenis": jenis, "alasan": "x" });
+        let h = alat_langsung(&db, &ruang, "tafsirkan_pesan", argumen).await;
+        if jenis == "klaim_ditolak" {
+            assert_eq!(h["galat"], "bertentangan_dengan_pesan", "{h}");
+        } else {
+            assert_eq!(h["arti"], "banding_disetujui", "{jenis} {h}");
+            assert_eq!(angka(&db, SIAP, &ruang).await, 6_088_000, "{jenis}");
+        }
+    }
+}
+
+#[sqlx::test]
+async fn petunjuk_memuat_bukti_ringkas(db: PgPool) {
+    let ruang = contoh_terbaca(&db).await;
+    let h = alat_langsung(&db, &ruang, "lihat_petunjuk", json!({})).await;
+    let kasus = |nomor: &str| {
+        let semua = h["kasus"].as_array().unwrap();
+        semua.iter().find(|k| k["nomor"] == nomor).unwrap().clone()
+    };
+    assert_eq!(kasus("SIM-1007")["pesan"], 0);
+    let k = kasus("SIM-1008");
+    assert_eq!(k["pesan"], 1, "{k}");
+    assert_eq!(k["bukti"][0]["arti"], "tidak_jelas");
+    assert_eq!(
+        k["bukti"][0]["keputusan_id"],
+        id_keputusan(&db, &ruang, "SIM-1008").await
+    );
+    let kutipan = k["bukti"][0]["kutipan"].as_str().unwrap();
+    assert!(kutipan.contains("berpihak"), "{kutipan}");
+    // Dikirim ulang ke AI di tiap panggilan sesudahnya.
+    let besar = h.to_string().len();
+    println!("lihat_petunjuk: {besar} byte");
+    assert!(besar < 7_000, "{besar}");
+}
+
+#[sqlx::test]
+async fn minta_bukti_berkelompok(db: PgPool) {
+    let ruang = contoh_terbaca(&db).await;
+    let daftar = json!({ "daftar": [
+        { "kasus_id": id_kasus(&db, &ruang, "SIM-1007").await, "pertanyaan": "Ada foto timbangan?" },
+        { "kasus_id": id_kasus(&db, &ruang, "SIM-1009").await, "pertanyaan": "Tetap diajukan?" },
+        { "kasus_id": "bukan-id", "pertanyaan": "Ada foto?" },
+    ] });
+    let h = alat_langsung(&db, &ruang, "minta_bukti", daftar).await;
+    assert_eq!(h["teks"], "Ada foto timbangan? Tetap diajukan?", "{h}");
+    assert_eq!(h["rincian"][0]["galat"], "tidak_ada", "{h}");
+    let catatan = "SELECT count(*) FROM kasus WHERE ruang_id = $1 AND catatan <> ''";
+    assert_eq!(angka(&db, catatan, &ruang).await, 2);
+}
+
+const SURAT: &str = "SELECT count(*) FROM surat WHERE ruang_id = $1";
+const SELIDIK: &str =
+    "SELECT count(*) FROM pemakaian_ai WHERE ruang_id = $1 AND tujuan = 'selidik'";
+
+async fn diambil_alih(db: &PgPool, ruang: &Ruang, jalan: Uuid) {
+    let j = lihat(db, ruang, jalan).await;
+    assert_eq!(j["status"], "selesai");
+    let judul: Vec<&str> = j["langkah"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["judul"].as_str())
+        .collect();
+    assert!(
+        judul.contains(&"Sisanya diselesaikan tanpa AI"),
+        "{judul:?}"
+    );
+    assert_eq!(alat_langkah(&j).last().unwrap(), "selesai");
+    assert_eq!(angka(db, SIAP, ruang).await, 6_059_500);
+    assert_eq!(angka(db, SURAT, ruang).await, 4);
+    // Jalan berikutnya tetap dengan AI.
+    let baru = mulai(db, ruang).await;
+    assert_eq!(lihat(db, ruang, baru).await["mode"], "ai");
+}
+
+#[sqlx::test]
+async fn panggilan_sama_dua_kali_diambil_alih(db: PgPool) {
+    let ruang = contoh_terbaca(&db).await;
+    let petunjuk = |n| panggil(n, "lihat_petunjuk", json!({}));
+    let balasan = vec![rencana(1), petunjuk(2), petunjuk(3), petunjuk(4), tutup(5)];
+    let (k, rekaman) = dengan(&db, balasan);
+    let jalan = mulai(&db, &ruang).await;
+    jalankan(&k, &ruang, jalan).await;
+    assert_eq!(rekaman.diterima().len(), 4);
+    let j = lihat(&db, &ruang, jalan).await;
+    for i in [2, 3] {
+        let teks = &j["langkah"][i]["hasil"]["teks"];
+        assert_eq!(teks, "Sudah diperiksa, hasilnya sama.");
+    }
+    diambil_alih(&db, &ruang, jalan).await;
+}
+
+#[sqlx::test]
+async fn dua_belas_percobaan_lalu_diselesaikan_kode(db: PgPool) {
+    let ruang = contoh_terbaca(&db).await;
+    let mut balasan = vec![rencana(1), panggil(2, "lihat_petunjuk", json!({}))];
+    balasan.extend((3..40).map(|n| {
+        let kata = format!("kata {n}");
+        panggil(n, "cari_pesan", json!({ "nomor": null, "kata": kata }))
+    }));
+    let (k, rekaman) = dengan(&db, balasan);
+    let jalan = mulai(&db, &ruang).await;
+    jalankan(&k, &ruang, jalan).await;
+    assert_eq!(rekaman.diterima().len(), 12);
+    assert_eq!(angka(&db, SELIDIK, &ruang).await, 12);
+    diambil_alih(&db, &ruang, jalan).await;
+}
+
+/// Ulangan di klien juga percobaan, jadi batasnya ditegakkan saat memesan.
+#[sqlx::test]
+async fn percobaan_ke_13_tidak_dipesan(db: PgPool) {
+    let ruang = contoh(&db).await;
+    mulai(&db, &ruang).await;
+    let (k, rekaman) = dengan(&db, (1..20).map(rencana).collect());
+    let masukan = || Masukan {
+        tujuan: Tujuan::Selidik,
+        instruksi: "x",
+        item: vec![],
+        alat: DAFTAR,
+        skema: None,
+    };
+    for _ in 0..12 {
+        panggil_berbayar(&db, ruang.id, &k.otak, masukan())
+            .await
+            .unwrap();
+    }
+    let lebih = panggil_berbayar(&db, ruang.id, &k.otak, masukan()).await;
+    assert!(matches!(lebih, Err(GalatOtak::AnggaranHabis)));
+    assert_eq!(rekaman.diterima().len(), 12);
+}
+
+#[sqlx::test]
+async fn jalan_diganti_membawa_pesannya(db: PgPool) {
+    let k = keadaan(db.clone());
+    let (_, cookie) = http_ruang(&db, &k).await;
+    let (_, lama) = kirim(&k, &cookie, "POST", "/api/jalan", "{}").await;
+    kirim(&k, &cookie, "POST", "/api/jalan", "{}").await;
+    let rute = format!("/api/jalan/{}/lanjut", lama["id"].as_str().unwrap());
+    let permintaan = axum::http::Request::post(rute)
+        .header("host", "penagih.test")
+        .header("origin", "https://penagih.test")
+        .header("cookie", &cookie)
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let balasan = tower::ServiceExt::oneshot(aplikasi(k), permintaan)
+        .await
+        .unwrap();
+    let isi = axum::body::to_bytes(balasan.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let isi = String::from_utf8(isi.to_vec()).unwrap();
+    assert!(isi.contains(r#""kode":"jalan_diganti""#), "{isi}");
+    assert!(isi.contains("diganti yang lebih baru"), "{isi}");
+}
+
+#[sqlx::test]
+async fn pertanyaan_nominal_membawa_keputusan(db: PgPool) {
+    let k = keadaan(db.clone());
+    let (ruang, cookie) = http_ruang(&db, &k).await;
+    baca_semua(&db, &ruang, &Otak::Mati, None).await.unwrap();
+    sqlx::query("UPDATE keputusan SET nominal = NULL WHERE ruang_id = $1")
+        .bind(ruang.id)
+        .execute(&db)
+        .await
+        .unwrap();
+    let mut tx = db.begin().await.unwrap();
+    kasus::sinkron(&mut tx, &ruang).await.unwrap();
+    tx.commit().await.unwrap();
+    let rute = format!("/api/kasus/{}", id_kasus(&db, &ruang, "SIM-1015").await);
+    let (_, badan) = kirim(&k, &cookie, "GET", &rute, "").await;
+    assert_eq!(badan["butuh"], "nominal", "{badan}");
+    assert_eq!(
+        badan["pertanyaan"]["keputusan_id"],
+        id_keputusan(&db, &ruang, "SIM-1015").await,
+        "{badan}"
+    );
+}
+
+/// `AI_REKAMAN=1`: satu pemeriksaan toko contoh utuh tanpa jaringan.
+#[cfg(debug_assertions)]
+#[sqlx::test]
+async fn rekaman_toko_contoh(db: PgPool) {
+    let mut k = keadaan(db.clone());
+    k.otak = Arc::new(penagih_hak::agen::dari_rekaman(Some("1")).unwrap());
+    let ruang = contoh(&db).await;
+    for _ in 0..2 {
+        let jalan = mulai(&db, &ruang).await;
+        jalankan(&k, &ruang, jalan).await;
+        let j = lihat(&db, &ruang, jalan).await;
+        assert_eq!(
+            (&j["status"], &j["mode"]),
+            (&json!("selesai"), &json!("ai")),
+            "{j}"
+        );
+        assert_eq!(alat_langkah(&j)[0], "buat_rencana");
+    }
+    assert_eq!(angka(&db, SIAP, &ruang).await, 6_088_000);
+    let ai = "SELECT count(*) FROM surat WHERE ruang_id = $1 AND ditulis_oleh = 'ai'";
+    assert!(angka(&db, ai, &ruang).await >= 4);
 }

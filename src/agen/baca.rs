@@ -611,13 +611,25 @@ pub fn periksa_entri(teks: &str, tanggal: NaiveDate, e: Entri) -> Entri {
         .filter(|k| lingkup.contains(k))
         .collect();
 
+    // R47: memihak tanpa pokok selalu dibukukan banding, apa pun pokok yang dikarang AI.
+    let vonis_kutipan: Vec<Vonis> = milik.iter().flat_map(|k| vonis(k)).collect();
+    let tanpa_pokok = !vonis_kutipan.is_empty()
+        && vonis_kutipan
+            .iter()
+            .all(|v| v.memihak && v.pokok.is_empty());
+    let arti = match e.jenis {
+        j if !diputuskan(j) || !tanpa_pokok => j,
+        j if setuju(j) => JenisKeputusan::BandingDisetujui,
+        _ => JenisKeputusan::BandingDitolak,
+    };
+
     let lolos = !milik.is_empty()
         && nomor.is_some()
         && e.nominal.is_none_or(|n| {
             milik.iter().any(|k| rupiah(k).contains(&Some(n))) || nominal(&lingkup) == Some(n)
         })
         && e.janji_hari_kerja.is_none_or(|n| (1..=60).contains(&n))
-        && match e.jenis {
+        && match arti {
             TidakJelas => true,
             // Membatalkan juga sebuah putusan; kalau lolos, persetujuan lama hidup lagi.
             BukanKeputusan | MintaBukti => !lingkup
@@ -628,7 +640,7 @@ pub fn periksa_entri(teks: &str, tanggal: NaiveDate, e: Entri) -> Entri {
                     && !berlawanan(j, &dikutip, &lingkup)
             }
         };
-    let jenis = if lolos { e.jenis } else { TidakJelas };
+    let jenis = if lolos { arti } else { TidakJelas };
     let janji = e
         .janji_hari_kerja
         .filter(|_| diputuskan(jenis))

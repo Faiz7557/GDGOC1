@@ -158,6 +158,79 @@ pub enum GalatOtak {
     Database,
 }
 
+/// `AI_REKAMAN=1`: balasan tetap untuk toko contoh, supaya uji peramban tidak memakai kuota.
+/// Di build release variannya tidak ada, jadi tidak bisa dinyalakan.
+#[cfg(debug_assertions)]
+pub fn dari_rekaman(nilai: Option<&str>) -> Option<Otak> {
+    let r = Rekaman::default();
+    r.0.lock().unwrap_or_else(|e| e.into_inner()).contoh = true;
+    (nilai == Some("1")).then_some(Otak::Rekaman(r))
+}
+
+#[cfg(not(debug_assertions))]
+pub fn dari_rekaman(_: Option<&str>) -> Option<Otak> {
+    None
+}
+
+/// Tanpa keadaan: langkahnya ditentukan dari isi percakapan, jadi berlaku untuk jalan mana pun.
+#[cfg(debug_assertions)]
+fn jawab_contoh(m: &Masukan) -> Result<Keluaran, GalatOtak> {
+    use serde_json::json;
+    const KUTIPAN: &str = "Untuk kasus SIM-1008 kami berpihak kepada toko Anda.";
+    if m.tujuan == Tujuan::Baca {
+        let teks = m.item[0]["parts"][0]["text"].as_str().unwrap_or("");
+        if !teks.contains(KUTIPAN) {
+            return Err(GalatOtak::Jawaban("di luar rekaman"));
+        }
+        let entri = json!({ "entri": [{ "nomor_pesanan": "SIM-1008",
+            "jenis": "banding_disetujui", "nominal": null, "janji_hari_kerja": null,
+            "kutipan": KUTIPAN }] });
+        return Ok(Keluaran {
+            teks: Some(entri.to_string()),
+            ..Keluaran::default()
+        });
+    }
+    let bagian = || {
+        m.item
+            .iter()
+            .flat_map(|i| i["parts"].as_array().into_iter().flatten())
+    };
+    let ke = bagian().filter(|p| p.get("functionCall").is_some()).count();
+    let surat: Vec<Value> = bagian()
+        .filter_map(|p| p.pointer("/functionResponse/response/kasus")?.as_array())
+        .flatten()
+        .filter(|k| k["status"] == "siap" || k["status"] == "tanpa_jawaban")
+        .take(6)
+        .map(|k| {
+            json!({ "kasus_id": k["id"],
+                    "narasi": "Mohon potongan ini ditinjau dan dikembalikan. Terima kasih." })
+        })
+        .collect();
+    let (nama, argumen) = match ke {
+        0 => (
+            "buat_rencana",
+            json!({ "langkah": ["Cari potongan", "Susun surat", "Rangkum hasilnya"] }),
+        ),
+        1 => ("lihat_petunjuk", json!({})),
+        2 if !surat.is_empty() => ("susun_surat", json!({ "daftar": surat })),
+        _ => (
+            "selesai",
+            json!({ "ringkasan": "Pemeriksaan selesai. Tinjau surat yang sudah disusun." }),
+        ),
+    };
+    let call_id = format!("rekaman_{ke}");
+    Ok(Keluaran {
+        item: vec![json!({ "role": "model", "parts": [{
+            "functionCall": { "id": call_id, "name": nama, "args": argumen } }] })],
+        panggilan: Some(Panggilan {
+            call_id,
+            nama: nama.into(),
+            argumen: argumen.to_string(),
+        }),
+        ..Keluaran::default()
+    })
+}
+
 /// Balasan yang disiapkan untuk uji, dipakai berurutan.
 #[cfg(debug_assertions)]
 #[derive(Debug, Clone, Default)]
@@ -168,6 +241,7 @@ pub struct Rekaman(std::sync::Arc<std::sync::Mutex<Pita>>);
 struct Pita {
     balasan: std::collections::VecDeque<Keluaran>,
     diterima: Vec<Vec<Value>>,
+    contoh: bool,
 }
 
 #[cfg(debug_assertions)]
@@ -189,9 +263,24 @@ impl Rekaman {
 
     fn balas(&self, m: &Masukan) -> Result<Keluaran, GalatOtak> {
         let mut pita = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if pita.contoh {
+            return jawab_contoh(m);
+        }
         pita.diterima.push(m.item.clone());
         pita.balasan
             .pop_front()
             .ok_or(GalatOtak::Jawaban("rekaman habis"))
+    }
+}
+
+#[cfg(test)]
+mod uji {
+    #[test]
+    fn rekaman_hanya_ada_di_build_debug() {
+        assert_eq!(
+            super::dari_rekaman(Some("1")).is_some(),
+            cfg!(debug_assertions)
+        );
+        assert!(super::dari_rekaman(None).is_none());
     }
 }

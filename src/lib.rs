@@ -118,6 +118,9 @@ pub async fn keadaan_dari_env() -> Result<Keadaan, Galat> {
 }
 
 fn otak_dari_env() -> agen::Otak {
+    if let Some(otak) = agen::dari_rekaman(std::env::var("AI_REKAMAN").ok().as_deref()) {
+        return otak;
+    }
     let kunci = std::env::var("GEMINI_API_KEY").unwrap_or_default();
     let kunci = kunci.trim();
     if std::env::var("AI_AKTIF").is_ok_and(|v| v == "0") || kunci.is_empty() {

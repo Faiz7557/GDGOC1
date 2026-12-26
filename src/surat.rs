@@ -102,9 +102,15 @@ pub(crate) enum Cela {
     Ancaman,
 }
 
-// ponytail: daftar akar kata, bukan pemahaman kalimat; ditolak bila ragu ("memastikan" juga).
+// ponytail: daftar akar kata, bukan pemahaman kalimat; ditolak bila ragu.
 // Penjual melihat seluruh isi sebelum menyetujui.
 pub(crate) fn saring(teks: &str) -> Option<Cela> {
+    // R48: tanda baca yang diketikkan sendiri oleh ponsel; yang disimpan tetap aslinya.
+    let teks = &teks
+        .replace(['\u{2018}', '\u{2019}'], "'")
+        .replace(['\u{201c}', '\u{201d}'], "\"")
+        .replace(['\u{2013}', '\u{2014}'], "-")
+        .replace('\u{2026}', "...");
     // Angka hanya boleh datang dari database, juga yang ditulis dengan kata.
     const BILANGAN: [&str; 9] = [
         "juta", "ribu", "ratus", "puluh", "belas", "miliar", "milyar", "triliun", "rupiah",
@@ -138,7 +144,12 @@ pub(crate) fn saring(teks: &str) -> Option<Cela> {
         Some(Cela::Angka)
     } else if teks.chars().any(asing) {
         Some(Cela::Karakter)
-    } else if memuat(&["pasti", "jamin"]) {
+    } else if memuat(&["jamin"])
+        || kata
+            .iter()
+            // "memastikan" itu memeriksa, bukan menjanjikan.
+            .any(|k| k.contains("pasti") && !["memastikan", "pastikan"].contains(&k.as_str()))
+    {
         Some(Cela::Janji)
     } else if diadukan || memuat(&ANCAMAN) {
         Some(Cela::Ancaman)
@@ -148,9 +159,18 @@ pub(crate) fn saring(teks: &str) -> Option<Cela> {
 }
 
 /// Nomor pesanan kasus ini sendiri boleh disebut; angka lain, termasuk nomor lain, tidak.
-fn narasi_boleh(teks: &str, nomor: Option<&str>) -> bool {
+/// `Some`: sebab penolakan, ditulis untuk penjual.
+fn tolak_narasi(teks: &str, nomor: Option<&str>) -> Option<&'static str> {
     let sisa = nomor.map_or_else(|| teks.to_string(), |n| teks.replace(n, " "));
-    !teks.is_empty() && teks.chars().count() <= MAKS_NARASI && saring(&sisa).is_none()
+    if teks.is_empty() || teks.chars().count() > MAKS_NARASI {
+        return Some("Isi narasinya, jangan terlalu panjang.");
+    }
+    Some(match saring(&sisa)? {
+        Cela::Angka => "Hapus angka dan nominal. Nominal sudah ditulis otomatis.",
+        Cela::Karakter => "Pakai huruf dan tanda baca biasa.",
+        Cela::Janji => "Hapus kalimat yang menjanjikan atau memastikan hasil.",
+        Cela::Ancaman => "Hapus ancaman. Cukup minta diperiksa dan dikembalikan.",
+    })
 }
 
 /// Teks dari berkas atau pesan dijadikan satu baris, supaya tidak bisa menyaru bagian surat.
@@ -495,8 +515,8 @@ pub async fn susun(
     let narasi = narasi.as_str();
     db::kasus::satu(tx, ruang.id, kasus_id).await?;
     let nomor = db::surat::sebutan(tx, ruang.id, &[kasus_id]).await?;
-    if !narasi_boleh(narasi, nomor.first().map(String::as_str)) {
-        return Err(Galat::MasukanSalah);
+    if let Some(sebab) = tolak_narasi(narasi, nomor.first().map(String::as_str)) {
+        return Err(Galat::NarasiDitolak(sebab));
     }
     kasus::sinkron(tx, ruang).await?;
     let status = db::kasus::satu(tx, ruang.id, kasus_id).await?.isi.status;
@@ -684,6 +704,23 @@ mod uji {
     use Jenis::*;
 
     #[test]
+    fn ketikan_ponsel_dan_memastikan_diterima() {
+        use super::{Cela, saring, tolak_narasi};
+        for teks in [
+            "Mohon ditinjau \u{201c}ongkos retur\u{201d} \u{2013} terima kasih\u{2026}",
+            "Toko \u{2018}kami\u{2019} \u{2014} mohon diperiksa.",
+            "Mohon bantu memastikan potongannya. Pastikan juga beratnya.",
+        ] {
+            assert_eq!(saring(teks), None, "{teks}");
+        }
+        assert_eq!(saring("Dana ini dipastikan milik kami."), Some(Cela::Janji));
+        assert_eq!(
+            tolak_narasi("Kembalikan 5000.", None),
+            Some("Hapus angka dan nominal. Nominal sudah ditulis otomatis.")
+        );
+    }
+
+    #[test]
     fn kelima_templat_lolos_saringan() {
         for jenis in [
             BandingMenang,
@@ -692,7 +729,7 @@ mod uji {
             PphAgustus,
             SelisihOngkir,
         ] {
-            assert!(narasi_boleh(templat(jenis), None), "{jenis:?}");
+            assert_eq!(tolak_narasi(templat(jenis), None), None, "{jenis:?}");
         }
     }
 }

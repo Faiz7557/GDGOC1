@@ -145,6 +145,11 @@ async fn pertanyaan(tx: &mut PgConnection, ruang: &Ruang, k: &Value) -> Result<V
             "klaim_ditolak",
         ],
         "bukti_platform" => &["minta_bukti"],
+        "nominal" => &[
+            "banding_disetujui",
+            "klaim_disetujui",
+            "keberatan_disetujui",
+        ],
         _ => &[],
     };
     let mut hasil = json!({ "teks": teks, "cara": cara });
