@@ -17,6 +17,7 @@ pub enum Galat {
     SuratBerubah,
     SudahTerkirim,
     AgenSedangJalan,
+    JalanDiganti,
     StatusTidakSah,
     LaporanGanda,
     RuangDihapus,
@@ -72,6 +73,11 @@ impl IntoResponse for Galat {
                 S::CONFLICT,
                 "agen_sedang_jalan",
                 "AI masih bekerja. Tunggu sebentar.",
+            ),
+            JalanDiganti => (
+                S::CONFLICT,
+                "jalan_diganti",
+                "Pemeriksaan ini diganti yang lebih baru.",
             ),
             StatusTidakSah => (
                 S::CONFLICT,

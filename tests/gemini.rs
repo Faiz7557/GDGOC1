@@ -1078,3 +1078,16 @@ async fn gambar_kena_429_dijawab_terlalu_sering(db: PgPool) {
         "{hasil}"
     );
 }
+
+#[tokio::test]
+async fn gambar_tanpa_teks_tidak_diulang() {
+    let (url, d) = palsu(vec![bagian(json!([])), ok()]).await;
+    let hasil = otak(&url, 30_000)
+        .panggil(masukan(Tujuan::BacaGambar))
+        .await;
+    assert!(
+        matches!(hasil, Err(GalatOtak::Jawaban("kosong"))),
+        "{hasil:?}"
+    );
+    assert_eq!(d.lock().unwrap().len(), 1);
+}

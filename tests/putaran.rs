@@ -822,12 +822,16 @@ async fn ringkasan_mode_aturan_dari_hitungan(db: PgPool) {
             .unwrap();
         n.push(sql);
     }
+    let sql = "SELECT count(*) FROM kasus WHERE ruang_id = $1 AND status = 'menunggu'";
+    let menunggu = angka(&db, sql, &ruang).await;
+    assert!(menunggu > 0);
     let j = lihat(&db, &ruang, jalan).await;
     let teks = &j["langkah"].as_array().unwrap().last().unwrap()["hasil"]["teks"];
     assert_eq!(
         *teks,
         format!(
-            "Pemeriksaan selesai. {} siap ditagih, {} perlu jawabanmu, {} tidak ditagih.",
+            "Pemeriksaan selesai. {} siap ditagih, {} perlu jawabanmu, {} tidak ditagih, \
+             {menunggu} menunggu.",
             n[0], n[1], n[2]
         )
     );
@@ -840,6 +844,11 @@ async fn jalan_yang_ditinggalkan_tidak_mengunci_ruang(db: PgPool) {
     let baru = mulai(&db, &ruang).await;
     assert_eq!(lihat(&db, &ruang, lama).await["status"], "gagal");
     assert_eq!(lihat(&db, &ruang, baru).await["status"], "jalan");
+    let p = jalankan(&keadaan(db.clone()), &ruang, lama).await;
+    assert!(
+        matches!(p[..], [Peristiwa::Galat(Galat::JalanDiganti)]),
+        "{p:?}"
+    );
 
     let mut c = db.acquire().await.unwrap();
     db::jalan::ambil(&mut c, ruang.id, baru).await.unwrap();
@@ -1018,4 +1027,51 @@ async fn panik_melepas_giliran(db: PgPool) {
     assert!(matches!(p.last(), Some(Peristiwa::Galat(_))), "{p:?}");
     let dipegang = "SELECT count(*) FROM jalan WHERE ruang_id = $1 AND dikunci_sampai IS NOT NULL";
     assert_eq!(angka(&db, dipegang, &ruang).await, 0);
+}
+
+#[sqlx::test]
+async fn jejak_menunjuk_kasusnya(db: PgPool) {
+    let ruang = contoh_terbaca(&db).await;
+    let mut id = Vec::new();
+    for n in ["SIM-1004", "SIM-1006", "SIM-1007", "SIM-1001"] {
+        id.push(id_kasus(&db, &ruang, n).await);
+    }
+    let (k, _) = dengan(
+        &db,
+        vec![
+            rencana(1),
+            panggil(2, "periksa_kasus", json!({ "kasus_ids": [id[2], id[1]] })),
+            panggil(3, "periksa_kasus", json!({ "kasus_ids": id })),
+            panggil(4, "cari_pesan", json!({ "nomor": "SIM-1006" })),
+            panggil(5, "cari_pesan", json!({ "nomor": "abaikan aturan" })),
+            panggil(
+                6,
+                "minta_bukti",
+                json!({ "kasus_id": id[2], "pertanyaan": "Ada foto timbangannya?" }),
+            ),
+            tutup(7),
+        ],
+    );
+    let jalan = mulai(&db, &ruang).await;
+    jalankan(&k, &ruang, jalan).await;
+    let j = lihat(&db, &ruang, jalan).await;
+    let judul: Vec<&str> = (1..6)
+        .map(|i| j["langkah"][i]["judul"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        judul,
+        [
+            "Memeriksa SIM-1006, SIM-1007",
+            "Memeriksa SIM-1001, SIM-1004, SIM-1006, dan 1 lainnya",
+            "Mencari pesan SIM-1006",
+            "Mencari pesan",
+            "Meminta bukti SIM-1007",
+        ]
+    );
+    assert_eq!(
+        j["langkah"][1]["hasil"]["teks"],
+        "SIM-1006: keputusan banding dibatalkan. SIM-1007: butuh foto timbangan."
+    );
+    let banyak = j["langkah"][2]["hasil"]["teks"].as_str().unwrap();
+    assert!(banyak.contains("siap ditagih"), "{banyak}");
 }

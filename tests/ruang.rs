@@ -245,3 +245,17 @@ async fn ruang_gagal_dibuat_tidak_memakan_jatah(db: PgPool) {
     ganti_nama("ruang_hilang", "ruang").await;
     assert_eq!(get_ruang(&app, "").await.0, 200);
 }
+
+#[sqlx::test]
+async fn balasan_api_tidak_disimpan_peramban(db: PgPool) {
+    let app = aplikasi(keadaan(db.clone()));
+    let cookie = ruang_baru(&app).await;
+    let (_, header, _) = get_ruang(&app, &cookie).await;
+    assert_eq!(header["cache-control"], "no-store");
+    kedaluwarsakan(&db).await;
+    let (kode, header, _) = get_ruang(&app, &cookie).await;
+    assert_eq!(
+        (kode, &header["cache-control"]),
+        (410, &"no-store".parse().unwrap())
+    );
+}

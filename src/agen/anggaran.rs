@@ -94,8 +94,11 @@ pub(super) async fn jalankan(
         if let Err(e) = &coba.hasil {
             eprintln!("ai: {} percobaan {percobaan}: {e:?}", m.tujuan.nama());
         }
+        // Gambar tanpa teks memang dijawab kosong (`INSTRUKSI_GAMBAR`); diulang pun sama.
+        let gambar_kosong = matches!(m.tujuan, super::Tujuan::BacaGambar)
+            && matches!(coba.hasil, Err(GalatOtak::Jawaban("kosong")));
         match coba.ulang {
-            Some(jeda) if percobaan == 1 => tokio::time::sleep(jeda).await,
+            Some(jeda) if percobaan == 1 && !gambar_kosong => tokio::time::sleep(jeda).await,
             _ => return coba.hasil,
         }
         percobaan += 1;

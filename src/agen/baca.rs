@@ -389,11 +389,13 @@ fn entri(
         }
         None => lingkup
             .iter()
+            // Hanya yang masih berjalan; "telah ditinjau" bisa sudah berputusan.
             .find(|k| {
                 let k = k.to_lowercase();
-                ["teruskan", "ditinjau", "sedang kami tinjau"]
-                    .iter()
-                    .any(|t| k.contains(t))
+                k.contains("teruskan")
+                    || k.contains("akan ditinjau")
+                    || k.find("sedang")
+                        .is_some_and(|i| ["tinjau", "proses"].iter().any(|t| k[i..].contains(t)))
             })
             .map_or((TidakJelas, teks.trim()), |&k| (BukanKeputusan, k)),
     };

@@ -909,3 +909,25 @@ fn putusan_tidak_baku_tidak_hilang() {
     }
     assert_eq!(arti("Banding SIM-1001 sedang kami tinjau."), BukanKeputusan);
 }
+
+#[test]
+fn sudah_ditinjau_bukan_berarti_masih_berjalan() {
+    use JenisKeputusan::{BukanKeputusan, TidakJelas};
+    let tanpa = std::collections::HashSet::new();
+    let arti = |teks: &str| baca_aturan(teks, tgl("2026-12-22"), &tanpa)[0].jenis;
+    for teks in [
+        "Banding SIM-1001 dan SIM-1005 telah ditinjau. Kami mengabulkan banding Anda.",
+        "Banding SIM-1001 sudah ditinjau.",
+        "Banding SIM-1001 selesai ditinjau.",
+    ] {
+        assert_eq!(arti(teks), TidakJelas, "{teks}");
+    }
+    for teks in [
+        "Banding SIM-1001 sedang ditinjau.",
+        "Banding SIM-1001 sedang dalam proses.",
+        "Banding SIM-1001 akan ditinjau.",
+        "Banding SIM-1001 kami teruskan ke tim terkait.",
+    ] {
+        assert_eq!(arti(teks), BukanKeputusan, "{teks}");
+    }
+}

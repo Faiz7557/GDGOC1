@@ -213,7 +213,14 @@ pub async fn jalankan(
             }
             None => salah(),
         },
-        "cari_pesan" => pesan(tx, ruang, &a).await?,
+        "cari_pesan" => {
+            // Hanya nomor yang dikenal; teks karangan AI tidak jadi judul.
+            let nomor = a["nomor"].as_str().unwrap_or("");
+            if db::kasus::nomor_ruang(tx, ruang.id).await?.contains(nomor) {
+                judul = format!("Mencari pesan {nomor}");
+            }
+            pesan(tx, ruang, &a).await?
+        }
         "cek_aturan" => aturan(&a),
         "periksa_kasus" => match kelompok(&a["kasus_ids"]) {
             Some(d) => {
@@ -221,23 +228,29 @@ pub async fn jalankan(
                     .iter()
                     .map(|x| x.as_str().unwrap_or("").to_string())
                     .collect();
-                judul = sebut(tx, ruang, &judul, ids.iter().map(String::as_str)).await?;
+                let ids_teks = ids.iter().map(String::as_str);
+                judul = sebut(tx, ruang, &judul, "Memeriksa", ids_teks).await?;
                 periksa(tx, ruang, &ids).await?
             }
             None => salah(),
         },
         "tafsirkan_pesan" => tafsirkan(tx, ruang, &a).await?,
-        "minta_bukti" => bukti(tx, ruang, &a).await?,
+        "minta_bukti" => {
+            let id = a["kasus_id"].as_str().into_iter();
+            judul = sebut(tx, ruang, &judul, "Meminta bukti", id).await?;
+            bukti(tx, ruang, &a).await?
+        }
         "susun_surat" => match kelompok(&a["daftar"]) {
             Some(d) => {
                 let ids = d.iter().filter_map(|x| x["kasus_id"].as_str());
-                judul = sebut(tx, ruang, &judul, ids).await?;
+                judul = sebut(tx, ruang, &judul, "Menyusun surat", ids).await?;
                 susun(tx, ruang, jalan_id, d).await?
             }
             None => salah(),
         },
         "kirim_surat" => {
-            judul = sebut(tx, ruang, &judul, a["kasus_id"].as_str().into_iter()).await?;
+            let id = a["kasus_id"].as_str().into_iter();
+            judul = sebut(tx, ruang, &judul, "Mengirim surat", id).await?;
             kirim(tx, ruang, &a).await?
         }
         "selesai" => selesai(tx, ruang, jalan_id, &a).await?,
@@ -388,11 +401,38 @@ fn kelompok(v: &Value) -> Option<&Vec<Value>> {
         .filter(|d| (1..=MAKS_KELOMPOK).contains(&d.len()))
 }
 
+/// Alasan sehari-hari satu kasus; kalimatnya sama dengan daftar di meja kerja.
+fn keterangan(isi: &db::kasus::Isi) -> String {
+    let kode = isi.butuh.as_deref().or(isi.alasan.as_deref());
+    match kode.unwrap_or(&isi.status) {
+        "keputusan" => "belum ada keputusan banding",
+        "arti_pesan" => "arti pesan belum jelas",
+        "nominal" => "jumlah yang disetujui belum diketahui",
+        "foto_timbangan" => "butuh foto timbangan",
+        "laporan_agustus_september" => "butuh laporan Agustus sampai September",
+        "pilihan_lewat_tenggat" => "lewat batas klaim, menunggu pilihanmu",
+        "cek_laporan" => "angka di laporan perlu dicek",
+        "bukti_platform" => "platform minta bukti tambahan",
+        "laporan_pencairan" => "butuh laporan pencairan",
+        "sudah_dikembalikan" => "uangnya sudah dikembalikan",
+        "banding_kalah" => "banding ditolak",
+        "keputusan_dibatalkan" => "keputusan banding dibatalkan",
+        "pengembalian_sebagian" => "dana dikembalikan sebagian ke pembeli",
+        "pesanan_berhasil" => "pesanan berhasil, potongan wajar",
+        "tidak_ada_potongan" => "tidak ada potongan",
+        "siap" => "siap ditagih",
+        "menunggu" => "menunggu janji platform",
+        lain => return lain.replace('_', " "),
+    }
+    .into()
+}
+
 /// "Memeriksa kasus" menjadi "Memeriksa SIM-1006, SIM-1007" bila kasusnya dikenal.
 async fn sebut<'a>(
     tx: &mut PgConnection,
     ruang: &Ruang,
     judul: &str,
+    kerja: &str,
     ids: impl Iterator<Item = &'a str>,
 ) -> Result<String, Galat> {
     let ids: Vec<Uuid> = ids.filter_map(|t| Uuid::parse_str(t).ok()).collect();
@@ -400,9 +440,7 @@ async fn sebut<'a>(
     if nomor.is_empty() {
         return Ok(judul.to_string());
     }
-    let kerja = judul.split(' ').next().unwrap_or(judul);
-    let benda = if kerja == "Memeriksa" { "" } else { " surat" };
-    Ok(format!("{kerja}{benda} {}", deret(&nomor)))
+    Ok(format!("{kerja} {}", deret(&nomor)))
 }
 
 fn deret(nomor: &[String]) -> String {
@@ -540,12 +578,28 @@ async fn kirim(tx: &mut PgConnection, ruang: &Ruang, a: &Value) -> Result<Value,
 
 pub(super) fn hitungan(kasus: &[db::kasus::Kasus]) -> String {
     let hitung = |s: &str| kasus.iter().filter(|k| k.isi.status == s).count();
-    format!(
-        "{} siap ditagih, {} perlu jawabanmu, {} tidak ditagih.",
+    let mut teks = format!(
+        "{} siap ditagih, {} perlu jawabanmu, {} tidak ditagih",
         hitung("siap"),
         hitung("ditahan"),
         hitung("tidak_ditagih")
-    )
+    );
+    for s in [
+        "menunggu",
+        "disetujui",
+        "terkirim",
+        "tanpa_jawaban",
+        "dijanjikan",
+        "ditolak_platform",
+        "kembali",
+        "ditutup",
+    ] {
+        let n = hitung(s);
+        if n > 0 {
+            teks += &format!(", {n} {}", s.replace('_', " "));
+        }
+    }
+    teks + "."
 }
 
 /// Juga dipakai mode aturan untuk semua kasus sekaligus, tanpa batas kelompok. Id yang rusak
@@ -572,7 +626,17 @@ pub(super) async fn periksa(
         .into_iter()
         .filter(|k| ids.contains(&k.id))
         .collect();
-    let teks = hitungan(&diperiksa);
+    let teks = if diperiksa.len() > 3 {
+        hitungan(&diperiksa)
+    } else {
+        let mut baris = Vec::new();
+        for k in &diperiksa {
+            let nomor = db::surat::sebutan(tx, ruang.id, &[k.id]).await?.concat();
+            baris.push(format!("{nomor}: {}.", keterangan(&k.isi)));
+        }
+        baris.sort();
+        baris.join(" ")
+    };
     let daftar: Vec<Value> = diperiksa
         .iter()
         .take(MAKS_DAFTAR)

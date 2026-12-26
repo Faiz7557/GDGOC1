@@ -144,7 +144,15 @@ async fn periksa_asal(permintaan: Request, lanjut: Next) -> Response {
 }
 
 async fn header_keamanan(permintaan: Request, lanjut: Next) -> Response {
+    let api = permintaan.uri().path().starts_with("/api");
     let mut balasan = lanjut.run(permintaan).await;
+    // 410 boleh disimpan peramban menurut HTTP, padahal ruang baru memakai alamat yang sama.
+    if api {
+        balasan
+            .headers_mut()
+            .entry(header::CACHE_CONTROL)
+            .or_insert(HeaderValue::from_static("no-store"));
+    }
     for (nama, nilai) in [
         (
             header::CONTENT_SECURITY_POLICY,
