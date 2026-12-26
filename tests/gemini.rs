@@ -1091,3 +1091,29 @@ async fn gambar_tanpa_teks_tidak_diulang() {
     );
     assert_eq!(d.lock().unwrap().len(), 1);
 }
+
+#[sqlx::test]
+async fn kena_429_di_percobaan_ke_12_diselesaikan_kode(db: PgPool) {
+    let mut balasan = vec![rencana(), fungsi("lihat_petunjuk", json!({}))];
+    balasan.extend((3..12).map(|n| {
+        fungsi(
+            "cari_pesan",
+            json!({ "nomor": null, "kata": format!("kata {n}") }),
+        )
+    }));
+    balasan.push(penuh(PER_MENIT, "7s"));
+    let (k, ruang, jalan) = siapkan(&db, balasan).await;
+    // Pembaca pesan tidak boleh ikut menghabiskan balasan penyelidik.
+    baca_semua(&db, &ruang, &Otak::Mati, None).await.unwrap();
+    let p = satu_putaran(&k, &ruang, jalan).await;
+    assert!(matches!(p.last(), Some(Peristiwa::Selesai)), "{p:?}");
+    let mut c = db.acquire().await.unwrap();
+    let j = db::jalan::lihat(&mut c, ruang.id, jalan).await.unwrap();
+    let langkah = j["langkah"].as_array().unwrap();
+    assert!(
+        langkah
+            .iter()
+            .any(|l| l["judul"] == "Sisanya diselesaikan tanpa AI"),
+        "{j}"
+    );
+}

@@ -119,6 +119,8 @@ pub async fn keadaan_dari_env() -> Result<Keadaan, Galat> {
 
 fn otak_dari_env() -> agen::Otak {
     if let Some(otak) = agen::dari_rekaman(std::env::var("AI_REKAMAN").ok().as_deref()) {
+        // Supaya balasan tetap tidak disangka AI sungguhan.
+        eprintln!("ai: AI_REKAMAN=1, memakai balasan rekaman, bukan Gemini");
         return otak;
     }
     let kunci = std::env::var("GEMINI_API_KEY").unwrap_or_default();

@@ -172,6 +172,7 @@ async fn ringkasan(k: &Keadaan, b: &db::ruang::Baris) -> Result<Json<Value>, Gal
     kasus::segarkan(&mut tx, &k.otak, &ruang).await?;
     let mut hasil = db::kasus::ringkasan(&mut tx, ruang.id).await?;
     hasil["jalan"] = db::jalan::terakhir(&mut tx, ruang.id).await?;
+    hasil["jalan_periksa"] = db::jalan::periksa_terakhir(&mut tx, ruang.id).await?;
     tx.commit().await?;
     hasil["mode"] = json!(ruang.mode.nama());
     hasil["mode_ai"] = json!(k.otak.aktif());

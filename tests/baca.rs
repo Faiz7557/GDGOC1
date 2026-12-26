@@ -39,7 +39,7 @@ fn entri(nomor: Option<&str>, jenis: JenisKeputusan, kutipan: &str) -> Entri {
 }
 
 fn periksa(teks: &str, e: Entri) -> Entri {
-    periksa_entri(teks, tgl("2026-12-22"), e)
+    periksa_entri(teks, tgl("2026-12-22"), e, &Default::default())
 }
 
 #[test]
@@ -623,7 +623,6 @@ fn putusan_wajib_punya_bukti() {
     assert_eq!(arti(teks, KeberatanDisetujui), TidakJelas);
     for (teks, jenis) in [
         ("Kami mengabulkan banding SIM-1001.", BandingDisetujui),
-        ("Untuk SIM-1001 kami mendukung penjual.", BandingDisetujui),
         ("Banding SIM-1001 tidak dapat disetujui.", BandingDitolak),
         ("Kami menolak banding SIM-1001.", BandingDitolak),
     ] {
@@ -942,5 +941,43 @@ fn sudah_ditinjau_bukan_berarti_masih_berjalan() {
         "Banding SIM-1001 kami teruskan ke tim terkait.",
     ] {
         assert_eq!(arti(teks), BukanKeputusan, "{teks}");
+    }
+}
+
+#[test]
+fn pokok_kalimat_memihak_diambil_dari_kalimat_lain() {
+    let pihak = "Untuk SIM-1008 kami berpihak kepada toko Anda.";
+    for (awal, jenis) in [
+        ("Keberatan SIM-1008 telah kami tinjau.", KeberatanDisetujui),
+        ("Klaim SIM-1008 telah kami tinjau.", KlaimDisetujui),
+        (
+            "Klaim pembeli SIM-1008 telah kami tinjau.",
+            BandingDisetujui,
+        ),
+        ("Keberatan SIM-1009 telah kami tinjau.", BandingDisetujui),
+    ] {
+        let teks = format!("{awal} {pihak}");
+        let e = periksa(&teks, entri(Some("SIM-1008"), BandingDisetujui, pihak));
+        assert_eq!(e.jenis, jenis, "{teks}");
+    }
+}
+
+#[test]
+fn mendukung_tanpa_pokok_bukan_bukti() {
+    for teks in [
+        "Terkait SIM-1008, kami selalu mendukung penjual.",
+        "Kami siap mendukung Anda dalam proses SIM-1008.",
+        "Untuk kasus SIM-1008 kami mendukung Anda. Uang diserahkan kepada pembeli.",
+        "Untuk SIM-1008 kami mendukung pembeli.",
+    ] {
+        for jenis in [
+            BandingDisetujui,
+            KlaimDisetujui,
+            KeberatanDisetujui,
+            BandingDitolak,
+        ] {
+            let e = periksa(teks, entri(Some("SIM-1008"), jenis, teks));
+            assert_eq!(e.jenis, TidakJelas, "{teks} {jenis:?}");
+        }
     }
 }

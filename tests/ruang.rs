@@ -259,3 +259,33 @@ async fn balasan_api_tidak_disimpan_peramban(db: PgPool) {
         (410, &"no-store".parse().unwrap())
     );
 }
+
+#[sqlx::test]
+async fn jalan_pemeriksaan_terpisah_dari_kirim(db: PgPool) {
+    let app = aplikasi(keadaan(db.clone()));
+    let cookie = ruang_baru(&app).await;
+    let (_, _, badan) = get_ruang(&app, &cookie).await;
+    assert!(badan["jalan_periksa"].is_null(), "{badan}");
+    let periksa: String = sqlx::query_scalar(
+        "INSERT INTO jalan (ruang_id, jenis, perintah, status, dibuat)
+         SELECT id, 'periksa', 'x', 'selesai', now() - interval '1 minute' FROM ruang
+         RETURNING id::text",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO jalan (ruang_id, jenis, perintah, status)
+         SELECT id, 'kirim', 'x', 'selesai' FROM ruang",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let (_, _, badan) = get_ruang(&app, &cookie).await;
+    assert_eq!(badan["jalan"]["jenis"], "kirim", "{badan}");
+    assert_eq!(
+        badan["jalan_periksa"],
+        serde_json::json!({ "id": periksa, "status": "selesai" }),
+        "{badan}"
+    );
+}

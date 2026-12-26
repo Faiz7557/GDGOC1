@@ -16,6 +16,7 @@ use penagih_hak::{
     kasus,
     rute::ruang::{Mode, Ruang},
     simulasi,
+    surat::{self, Penulis},
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -1338,4 +1339,165 @@ async fn rekaman_toko_contoh(db: PgPool) {
     assert_eq!(angka(&db, SIAP, &ruang).await, 6_088_000);
     let ai = "SELECT count(*) FROM surat WHERE ruang_id = $1 AND ditulis_oleh = 'ai'";
     assert!(angka(&db, ai, &ruang).await >= 4);
+}
+
+/// Surat kasus `nomor` disusun, disetujui, lalu dikirim.
+async fn kirimkan(db: &PgPool, ruang: &Ruang, nomor: &str) -> String {
+    let id = id_kasus(db, ruang, nomor).await;
+    let kasus_id: Uuid = id.parse().unwrap();
+    let mut tx = db.begin().await.unwrap();
+    let s = surat::susun(&mut tx, ruang, kasus_id, "Mohon diperiksa.", Penulis::Ai)
+        .await
+        .unwrap();
+    let sidik: String = s.sidik.iter().map(|b| format!("{b:02x}")).collect();
+    surat::setujui(&mut tx, ruang, kasus_id, s.id, &sidik)
+        .await
+        .unwrap();
+    surat::kirim(&mut tx, ruang, kasus_id, "platform_tiruan", ruang.hari_ini)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(status(db, &id).await, "terkirim");
+    id
+}
+
+/// Balasan platform yang datang hari ini.
+async fn balas_platform(db: &PgPool, ruang: &Ruang, teks: &str, otak: &Otak) {
+    sqlx::query(
+        "INSERT INTO dokumen (ruang_id, asal, teks, tanggal) VALUES ($1, 'tempel', $2, $3)",
+    )
+    .bind(ruang.id)
+    .bind(teks)
+    .bind(ruang.hari_ini)
+    .execute(db)
+    .await
+    .unwrap();
+    baca_semua(db, ruang, otak, None).await.unwrap();
+    let mut tx = db.begin().await.unwrap();
+    kasus::sinkron(&mut tx, ruang).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[sqlx::test]
+async fn balasan_memihak_sesudah_kiriman_tidak_hilang(db: PgPool) {
+    for (arah, jenis, akhir) in [
+        ("toko Anda", "banding_disetujui", "dijanjikan"),
+        ("pembeli", "banding_ditolak", "ditolak_platform"),
+    ] {
+        let ruang = contoh_terbaca(&db).await;
+        let id = kirimkan(&db, &ruang, "SIM-1001").await;
+        let teks = format!("Untuk kasus SIM-1001 kami berpihak kepada {arah}.");
+        let entri = json!({ "entri": [{ "nomor_pesanan": "SIM-1001", "jenis": jenis,
+            "nominal": null, "janji_hari_kerja": null, "kutipan": teks }] });
+        let balasan = Keluaran {
+            teks: Some(entri.to_string()),
+            ..Keluaran::default()
+        };
+        let (k, _) = dengan(&db, vec![balasan]);
+        balas_platform(&db, &ruang, &teks, &k.otak).await;
+        assert_eq!(status(&db, &id).await, akhir, "{arah}");
+    }
+}
+
+#[sqlx::test]
+async fn tafsiran_memihak_sesudah_kiriman_jadi_keberatan(db: PgPool) {
+    let ruang = contoh_terbaca(&db).await;
+    let id = kirimkan(&db, &ruang, "SIM-1001").await;
+    let teks = "Untuk kasus SIM-1001 kami berpihak kepada toko Anda.";
+    balas_platform(&db, &ruang, teks, &Otak::Mati).await;
+    let keputusan = id_keputusan(&db, &ruang, "SIM-1001").await;
+    let argumen = json!({ "keputusan_id": keputusan, "jenis": "banding_disetujui", "alasan": "x" });
+    let h = alat_langsung(&db, &ruang, "tafsirkan_pesan", argumen).await;
+    assert_eq!(h["arti"], "keberatan_disetujui", "{h}");
+    assert_eq!(status(&db, &id).await, "dijanjikan");
+}
+
+#[sqlx::test]
+async fn diambil_alih_tidak_mengulang_jejak_dan_narasi_ai_bertahan(db: PgPool) {
+    let ruang = contoh_terbaca(&db).await;
+    let k1001 = id_kasus(&db, &ruang, "SIM-1001").await;
+    let narasi = "Mohon potongan pesanan ini ditinjau kembali.";
+    let surat = json!({ "daftar": [{ "kasus_id": k1001, "narasi": narasi }] });
+    let petunjuk = |n| panggil(n, "lihat_petunjuk", json!({}));
+    let balasan = vec![
+        rencana(1),
+        petunjuk(2),
+        panggil(3, "susun_surat", surat),
+        petunjuk(4),
+        petunjuk(5),
+        petunjuk(6),
+    ];
+    let (k, _) = dengan(&db, balasan);
+    let jalan = mulai(&db, &ruang).await;
+    jalankan(&k, &ruang, jalan).await;
+    diambil_alih(&db, &ruang, jalan).await;
+    let j = lihat(&db, &ruang, jalan).await;
+    assert_eq!(j["rencana"][0], "Cari potongan", "{j}");
+    let alat = alat_langkah(&j);
+    let kali = |n: &str| alat.iter().filter(|a| *a == n).count();
+    assert_eq!(kali("buat_rencana"), 1, "{alat:?}");
+    // Panggilan AI yang dijawab "sudah diperiksa" tetap tercatat; urutan tetap tidak menambah.
+    let akhir = alat.iter().skip_while(|a| *a != "-");
+    assert!(akhir.clone().all(|a| a != "lihat_petunjuk"), "{alat:?}");
+    let tulisan: (String, String) = sqlx::query_as(
+        "SELECT narasi, ditulis_oleh FROM surat WHERE ruang_id = $1 AND kasus_id = $2::uuid
+         ORDER BY versi DESC LIMIT 1",
+    )
+    .bind(ruang.id)
+    .bind(&k1001)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(tulisan, (narasi.to_string(), "ai".to_string()));
+}
+
+#[sqlx::test]
+async fn panggilan_sama_boleh_lagi_sesudah_data_berubah(db: PgPool) {
+    let ruang = contoh_terbaca(&db).await;
+    let k1001 = id_kasus(&db, &ruang, "SIM-1001").await;
+    let surat = json!({ "daftar": [{ "kasus_id": k1001, "narasi": "Mohon ditinjau." }] });
+    let petunjuk = |n| panggil(n, "lihat_petunjuk", json!({}));
+    let balasan = vec![
+        rencana(1),
+        petunjuk(2),
+        panggil(3, "susun_surat", surat),
+        petunjuk(4),
+        tutup(5),
+    ];
+    let (k, _) = dengan(&db, balasan);
+    let jalan = mulai(&db, &ruang).await;
+    jalankan(&k, &ruang, jalan).await;
+    let j = lihat(&db, &ruang, jalan).await;
+    let teks = &j["langkah"][3]["hasil"]["teks"];
+    assert_ne!(teks, "Sudah diperiksa, hasilnya sama.", "{j}");
+}
+
+#[sqlx::test]
+async fn jumlah_pesan_sebenarnya(db: PgPool) {
+    let ruang = contoh(&db).await;
+    for i in 0..7 {
+        pesan_baru(
+            &db,
+            &ruang,
+            &format!("Banding SIM-1001 sedang ditinjau, ke {i}."),
+        )
+        .await;
+    }
+    baca_semua(&db, &ruang, &Otak::Mati, None).await.unwrap();
+    let sql = "SELECT count(*) FROM keputusan
+               WHERE ruang_id = $1 AND aktif AND nomor_pesanan = 'SIM-1001'";
+    let jumlah = angka(&db, sql, &ruang).await;
+    assert!(jumlah > 5);
+    let h = alat_langsung(&db, &ruang, "lihat_petunjuk", json!({})).await;
+    let kasus = h["kasus"].as_array().unwrap();
+    let k = kasus.iter().find(|k| k["nomor"] == "SIM-1001").unwrap();
+    assert_eq!(k["pesan"], jumlah, "{h}");
+    let h = alat_langsung(
+        &db,
+        &ruang,
+        "cari_pesan",
+        json!({ "nomor": "SIM-1001", "kata": null }),
+    )
+    .await;
+    assert_eq!(h["teks"], format!("{jumlah} pesan ditemukan."), "{h}");
 }

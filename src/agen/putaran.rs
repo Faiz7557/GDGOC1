@@ -55,6 +55,8 @@ const DIPENDEKKAN: &str = "Diganti hasil yang lebih baru.";
 const BATAS_PANGGILAN: &str = "batas_panggilan";
 const PANGGILAN_BERULANG: &str = "panggilan_berulang";
 const SAMA: &str = "sudah_diperiksa";
+/// Menandai langkah pindah yang meneruskan kerja AI, bukan mengulanginya.
+const DIAMBIL_ALIH: &str = "diambil_alih";
 const MENGUBAH: [&str; 4] = [
     "tafsirkan_pesan",
     "minta_bukti",
@@ -301,7 +303,8 @@ impl Pelaksana {
             return self.baca(unread, aturan).await;
         }
         if aturan {
-            return self.urutan_tetap(&lama, jalan.mode == "ai").await;
+            let diambil = lama.iter().any(|l| l.1.as_deref() == Some(DIAMBIL_ALIH));
+            return self.urutan_tetap(&lama, jalan.mode == "ai", diambil).await;
         }
         if tiga_kali(&lama) {
             return self.pindah("galat_berulang").await;
@@ -396,8 +399,9 @@ impl Pelaksana {
 
     async fn pindah(&mut self, sebab: &str) -> Result<(Option<Value>, bool), Galat> {
         let (mut tx, milik) = self.buka().await?;
-        db::jalan::mode_aturan(&mut tx, self.ruang.id, self.jalan_id).await?;
-        let (judul, teks) = if [BATAS_PANGGILAN, PANGGILAN_BERULANG].contains(&sebab) {
+        let diambil = [BATAS_PANGGILAN, PANGGILAN_BERULANG].contains(&sebab);
+        db::jalan::mode_aturan(&mut tx, self.ruang.id, self.jalan_id, diambil).await?;
+        let (judul, teks) = if diambil {
             let judul = "Sisanya diselesaikan tanpa AI";
             (
                 judul,
@@ -410,7 +414,8 @@ impl Pelaksana {
         let b = Baru {
             alat: None,
             judul: judul.into(),
-            hasil: json!({ "sebab": sebab, "teks": teks }),
+            hasil: json!({ "sebab": sebab, "teks": teks,
+                           "galat": diambil.then_some(DIAMBIL_ALIH) }),
             item: vec![],
         };
         Ok((Some(self.simpan(tx, milik, b).await?), false))
@@ -525,19 +530,24 @@ impl Pelaksana {
         &mut self,
         lama: &[db::jalan::Lama],
         baru_pindah: bool,
+        diambil: bool,
     ) -> Result<(Option<Value>, bool), Galat> {
         // Jalan AI yang sudah berlangkah ditandai dulu, supaya pergantiannya terlihat.
         if baru_pindah && lama.iter().any(|(_, _, item)| item != "[]") {
             return self.pindah("ai_tidak_tersedia").await;
         }
         // Langkah urutan tetap tidak membawa item percakapan; itu pembedanya dari langkah AI.
+        // Saat mengambil alih, langkah AI yang berhasil ikut dihitung sudah.
         let sudah = |nama: &str| {
-            lama.iter()
-                .any(|(a, _, item)| a.as_deref() == Some(nama) && item == "[]")
+            lama.iter().any(|(a, galat, item)| {
+                a.as_deref() == Some(nama) && (item == "[]" || diambil && galat.is_none())
+            })
         };
         // Surat templat disusun bertahap, supaya satu langkah tidak menahan ruang terlalu lama.
         let mut c = self.k.db.acquire().await?;
         let sisa = db::jalan::lanjutan_surat(&mut c, self.ruang.id, self.jalan_id).await?;
+        // AI bisa baru menyusun sebagian suratnya.
+        let kurang = diambil && db::jalan::siap_tanpa_surat(&mut c, self.ruang.id).await?;
         drop(c);
         let nama = [
             "buat_rencana",
@@ -546,10 +556,12 @@ impl Pelaksana {
             "susun_surat",
         ]
         .into_iter()
-        .find(|n| !sudah(n) || (*n == "susun_surat" && sisa.is_some()))
+        .find(|n| {
+            !sudah(n) || (*n == "susun_surat" && (sisa.is_some() || kurang && !sudah_templat(lama)))
+        })
         .unwrap_or("selesai");
         let (mut tx, milik) = self.buka().await?;
-        db::jalan::mode_aturan(&mut tx, self.ruang.id, self.jalan_id).await?;
+        db::jalan::mode_aturan(&mut tx, self.ruang.id, self.jalan_id, false).await?;
         let h = if nama == "selesai" {
             alat::HasilAlat {
                 judul: "Selesai".into(),
@@ -590,6 +602,12 @@ impl Pelaksana {
         };
         Ok((Some(self.simpan(tx, milik, b).await?), nama == "selesai"))
     }
+}
+
+/// Urutan tetap sudah menyusun surat; kasus yang gagal disusun tidak dicoba terus.
+fn sudah_templat(lama: &[db::jalan::Lama]) -> bool {
+    lama.iter()
+        .any(|(a, _, item)| a.as_deref() == Some("susun_surat") && item == "[]")
 }
 
 /// Percakapan untuk AI. Hasil lama dari panggilan yang persis sama diganti penanda pendek;

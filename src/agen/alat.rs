@@ -162,7 +162,7 @@ fn larangan(teks: &str, nomor: &HashSet<String>) -> Option<Value> {
         .collect();
     Some(match surat::saring(&sisa)? {
         Cela::Angka => tanpa_angka(),
-        Cela::Karakter => galat("karakter_asing", "Pakai huruf dan tanda baca biasa."),
+        Cela::Karakter(c) => galat("karakter_asing", surat::sebut_tanda(c)),
         Cela::Janji => galat("memuat_janji", "Tulis ulang tanpa menjanjikan hasil."),
         Cela::Ancaman => galat("memuat_ancaman", "Tulis ulang tanpa ancaman."),
     })
@@ -343,6 +343,7 @@ async fn petunjuk(tx: &mut PgConnection, ruang: &Ruang) -> Result<Value, Galat> 
             Some(n) => db::jalan::cari_pesan(tx, ruang.id, Some(n), None).await?,
             None => vec![],
         };
+        let jumlah_pesan = pesan.first().map_or(0, |p| p.jumlah);
         let bukti: Vec<Value> = pesan
             .iter()
             .take(2)
@@ -353,7 +354,7 @@ async fn petunjuk(tx: &mut PgConnection, ruang: &Ruang) -> Result<Value, Galat> 
             .collect();
         daftar.push(
             json!({ "id": k["id"], "nomor": k["nomor_pesanan"], "jenis": k["jenis"],
-                    "status": k["status"], "butuh": k["butuh"], "pesan": pesan.len(),
+                    "status": k["status"], "butuh": k["butuh"], "pesan": jumlah_pesan,
                     "bukti": bukti }),
         );
     }
@@ -408,7 +409,7 @@ async fn pesan(tx: &mut PgConnection, ruang: &Ruang, a: &Value) -> Result<Value,
     let (nomor, kata) = (isian(a, "nomor", 40), isian(a, "kata", 60));
     let pesan = db::jalan::cari_pesan(tx, ruang.id, nomor, kata).await?;
     Ok(json!({
-        "teks": format!("{} pesan ditemukan.", pesan.len()),
+        "teks": format!("{} pesan ditemukan.", pesan.first().map_or(0, |p| p.jumlah)),
         "pesan": pesan.iter().map(ringkas_pesan).collect::<Vec<_>>(),
     }))
 }
@@ -736,6 +737,7 @@ async fn tafsirkan(tx: &mut PgConnection, ruang: &Ruang, a: &Value) -> Result<Va
             janji_sampai: None,
             kutipan: lama.kutipan,
         },
+        &db::jalan::sudah_dikirim(tx, ruang.id, lama.dokumen_id).await?,
     );
     // Arti yang tidak memutuskan akan menghidupkan lagi persetujuan yang lebih lama.
     let menghidupkan =
@@ -743,7 +745,7 @@ async fn tafsirkan(tx: &mut PgConnection, ruang: &Ruang, a: &Value) -> Result<Va
             jenis,
             JenisKeputusan::BukanKeputusan | JenisKeputusan::MintaBukti
         ) && db::jalan::ada_persetujuan(tx, ruang.id, &lama.nomor_pesanan, lama.tanggal).await?;
-    // Selain ditolak, pemeriksa hanya boleh membetulkan arti memihak tanpa pokok (R47).
+    // Selain ditolak, pemeriksa hanya boleh membetulkan arti memihak tanpa pokok (R52).
     if entri.jenis == JenisKeputusan::TidakJelas || menghidupkan {
         return Ok(galat(
             "bertentangan_dengan_pesan",

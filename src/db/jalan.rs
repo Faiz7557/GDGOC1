@@ -4,6 +4,7 @@ use crate::{db::kasus::json, galat::Galat};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::Value;
 use sqlx::PgConnection;
+use std::collections::HashSet;
 use uuid::Uuid;
 
 pub async fn buat(
@@ -275,14 +276,30 @@ pub async fn sudah_lihat_petunjuk(
     .await?)
 }
 
-pub async fn mode_aturan(tx: &mut PgConnection, ruang_id: Uuid, id: Uuid) -> Result<(), Galat> {
-    // Rencana AI tidak berlaku lagi; urutan tetap menulis rencananya sendiri.
+pub async fn siap_tanpa_surat(tx: &mut PgConnection, ruang_id: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM kasus c WHERE c.ruang_id = $1 AND c.status = 'siap'
+           AND NOT EXISTS (SELECT 1 FROM surat s WHERE s.ruang_id = $1 AND s.kasus_id = c.id))",
+    )
+    .bind(ruang_id)
+    .fetch_one(tx)
+    .await
+}
+
+/// `pertahankan`: rencana AI tetap berlaku. Selain itu urutan tetap menulis rencananya sendiri.
+pub async fn mode_aturan(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    id: Uuid,
+    pertahankan: bool,
+) -> Result<(), Galat> {
     sqlx::query(
-        "UPDATE jalan SET mode = 'aturan', rencana = '[]'
+        "UPDATE jalan SET mode = 'aturan', rencana = CASE WHEN $3 THEN rencana ELSE '[]' END
          WHERE ruang_id = $1 AND id = $2 AND mode <> 'aturan'",
     )
     .bind(ruang_id)
     .bind(id)
+    .bind(pertahankan)
     .execute(tx)
     .await?;
     Ok(())
@@ -345,6 +362,39 @@ pub async fn terakhir(tx: &mut PgConnection, ruang_id: Uuid) -> Result<Value, Ga
     teks.map_or(Ok(Value::Null), json)
 }
 
+/// Jalan terakhir yang bukan pengiriman; `null` bila belum pernah.
+pub async fn periksa_terakhir(tx: &mut PgConnection, ruang_id: Uuid) -> Result<Value, Galat> {
+    let teks: Option<String> = sqlx::query_scalar(
+        "SELECT json_build_object('id', id, 'status', status)::text
+         FROM jalan WHERE ruang_id = $1 AND jenis <> 'kirim' ORDER BY dibuat DESC LIMIT 1",
+    )
+    .bind(ruang_id)
+    .fetch_optional(tx)
+    .await?;
+    teks.map_or(Ok(Value::Null), json)
+}
+
+/// Nomor pesanan yang suratnya dikirim sebelum dokumen ini tercatat (R45).
+pub async fn sudah_dikirim(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    dokumen_id: Uuid,
+) -> Result<HashSet<String>, Galat> {
+    let nomor: Vec<String> = sqlx::query_scalar(
+        "SELECT p.nomor FROM dokumen d
+         JOIN kiriman k ON k.ruang_id = $1 AND k.dibuat < d.dibuat
+         JOIN surat s ON s.ruang_id = $1 AND s.id = k.surat_id
+         JOIN kasus c ON c.ruang_id = $1 AND c.id = s.kasus_id
+         JOIN pesanan p ON p.ruang_id = $1 AND p.id = c.pesanan_id
+         WHERE d.ruang_id = $1 AND d.id = $2",
+    )
+    .bind(ruang_id)
+    .bind(dokumen_id)
+    .fetch_all(tx)
+    .await?;
+    Ok(nomor.into_iter().collect())
+}
+
 pub async fn pesanan(
     tx: &mut PgConnection,
     ruang_id: Uuid,
@@ -370,6 +420,8 @@ pub struct Pesan {
     pub dibaca_oleh: String,
     pub aktif: bool,
     pub teks: String,
+    /// Banyaknya yang cocok, sebelum dibatasi.
+    pub jumlah: i64,
 }
 
 /// Keputusan aktif terbaru, disaring nomor dan/atau kata di teks pesannya.
@@ -381,7 +433,7 @@ pub async fn cari_pesan(
 ) -> Result<Vec<Pesan>, Galat> {
     Ok(sqlx::query_as(
         "SELECT k.id AS keputusan_id, k.dokumen_id, k.nomor_pesanan, k.jenis, k.tanggal,
-           k.kutipan, k.dibaca_oleh, k.aktif, d.teks
+           k.kutipan, k.dibaca_oleh, k.aktif, d.teks, count(*) OVER () AS jumlah
          FROM keputusan k JOIN dokumen d ON d.ruang_id = $1 AND d.id = k.dokumen_id
          WHERE k.ruang_id = $1 AND k.aktif AND ($2::text IS NULL OR k.nomor_pesanan = $2)
            AND ($3::text IS NULL OR strpos(lower(d.teks), lower($3)) > 0)
@@ -401,7 +453,7 @@ pub async fn keputusan(
 ) -> Result<Option<Pesan>, Galat> {
     Ok(sqlx::query_as(
         "SELECT k.id AS keputusan_id, k.dokumen_id, k.nomor_pesanan, k.jenis, k.tanggal,
-           k.kutipan, k.dibaca_oleh, k.aktif, d.teks
+           k.kutipan, k.dibaca_oleh, k.aktif, d.teks, 1::bigint AS jumlah
          FROM keputusan k JOIN dokumen d ON d.ruang_id = $1 AND d.id = k.dokumen_id
          WHERE k.ruang_id = $1 AND k.id = $2",
     )

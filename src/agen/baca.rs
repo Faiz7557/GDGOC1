@@ -515,7 +515,8 @@ fn membuktikan(jenis: JenisKeputusan, kalimat: &str, nomor: Option<&str>) -> boo
     if setuju(jenis) && untuk_dia {
         return false;
     }
-    let disebut = nomor.is_some_and(|n| menyebut(kalimat, n));
+    // R52: "mendukung" tanpa pokok itu slogan; hanya "berpihak" yang sah tanpa pokok.
+    let disebut = nomor.is_some_and(|n| menyebut(kalimat, n)) && ada(&kata, &["berpihak"]);
     vonis(kalimat).iter().any(|v| {
         let arah = match v.ingkar {
             None => v.setuju == setuju(jenis),
@@ -579,7 +580,7 @@ fn tanpa_tanda(teks: &str) -> String {
 
 /// Pemeriksa kode atas keluaran AI (AI Engineering bagian 4, butir 1-5, dan R34). Yang gagal
 /// menjadi `tidak_jelas`, bukan dibuang.
-pub fn periksa_entri(teks: &str, tanggal: NaiveDate, e: Entri) -> Entri {
+pub fn periksa_entri(teks: &str, tanggal: NaiveDate, e: Entri, dikirim: &HashSet<String>) -> Entri {
     use JenisKeputusan::{BukanKeputusan, MintaBukti, TidakJelas};
     let rapi = |t: &str| {
         tanpa_tanda(t)
@@ -623,16 +624,40 @@ pub fn periksa_entri(teks: &str, tanggal: NaiveDate, e: Entri) -> Entri {
         .filter(|k| lingkup.contains(k))
         .collect();
 
-    // R47: memihak tanpa pokok selalu dibukukan banding, apa pun pokok yang dikarang AI.
+    // R52: pokok kalimat memihak ditentukan kode, apa pun pokok yang dikarang AI.
     let vonis_kutipan: Vec<Vonis> = milik.iter().flat_map(|k| vonis(k)).collect();
     let tanpa_pokok = !vonis_kutipan.is_empty()
         && vonis_kutipan
             .iter()
             .all(|v| v.memihak && v.pokok.is_empty());
+    let disebut: Vec<&str> = lingkup
+        .iter()
+        .flat_map(|k| {
+            let k = kata(k);
+            (0..k.len())
+                .filter_map(|i| pokok_di(&k, i))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let pokok = ["keberatan", "banding", "klaim"]
+        .into_iter()
+        .find(|p| disebut.contains(p))
+        // Sesudah surat dikirim, yang dijawab platform adalah keberatan itu.
+        .unwrap_or_else(|| match &nomor {
+            Some(n) if dikirim.contains(n) => "keberatan",
+            _ => "banding",
+        });
     let arti = match e.jenis {
         j if !diputuskan(j) || !tanpa_pokok => j,
-        j if setuju(j) => JenisKeputusan::BandingDisetujui,
-        _ => JenisKeputusan::BandingDitolak,
+        j => {
+            use JenisKeputusan::*;
+            let (ya, tidak) = match pokok {
+                "keberatan" => (KeberatanDisetujui, KeberatanDitolak),
+                "klaim" => (KlaimDisetujui, KlaimDitolak),
+                _ => (BandingDisetujui, BandingDitolak),
+            };
+            if setuju(j) { ya } else { tidak }
+        }
     };
 
     let lolos = !milik.is_empty()
@@ -676,6 +701,7 @@ fn urai(
     teks: &str,
     tanggal: NaiveDate,
     dikenal: &HashSet<String>,
+    dikirim: &HashSet<String>,
     balasan: &str,
 ) -> Option<Vec<Entri>> {
     let v: Value = serde_json::from_str(balasan).ok()?;
@@ -694,7 +720,7 @@ fn urai(
             janji_sampai: None,
             kutipan: x["kutipan"].as_str().unwrap_or_default().to_string(),
         };
-        let e = periksa_entri(teks, tanggal, mentah);
+        let e = periksa_entri(teks, tanggal, mentah, dikirim);
         match hasil
             .iter_mut()
             .find(|h| h.nomor_pesanan == e.nomor_pesanan)
@@ -752,6 +778,7 @@ async fn baca_ai(
     teks: &str,
     tanggal: NaiveDate,
     dikenal: &HashSet<String>,
+    dikirim: &HashSet<String>,
 ) -> Result<Option<Vec<Entri>>, Galat> {
     let isi = tanpa_tanda(teks);
     let m = Masukan {
@@ -768,7 +795,9 @@ async fn baca_ai(
         // Galatnya sudah dicatat klien; di sini cukup jatuh ke pola kata.
         Err(_) => return Ok(None),
     };
-    Ok(balasan.teks.and_then(|t| urai(teks, tanggal, dikenal, &t)))
+    Ok(balasan
+        .teks
+        .and_then(|t| urai(teks, tanggal, dikenal, dikirim, &t)))
 }
 
 async fn baca_satu(
@@ -793,7 +822,10 @@ async fn baca_satu(
         if let Some(jeda) = tertahan.filter(|_| otak.aktif()) {
             return Err(Galat::AiPenuh(jeda));
         }
-        baca_ai(&db, ruang_id, &otak, &teks, tanggal, &dikenal).await?
+        let mut c = db.acquire().await?;
+        let dikirim = db::jalan::sudah_dikirim(&mut c, ruang_id, id).await?;
+        drop(c);
+        baca_ai(&db, ruang_id, &otak, &teks, tanggal, &dikenal, &dikirim).await?
     } else {
         None
     };

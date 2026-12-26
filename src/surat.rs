@@ -97,7 +97,7 @@ fn kata(teks: &str) -> impl Iterator<Item = String> {
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(crate) enum Cela {
     Angka,
-    Karakter,
+    Karakter(char),
     Janji,
     Ancaman,
 }
@@ -139,32 +139,54 @@ pub(crate) fn saring(teks: &str) -> Option<Cela> {
         BILANGAN.iter().any(|a| k.contains(a))
     });
     // "Lapor" biasa itu keberatan; ancaman bila tujuannya pihak luar.
+    const AMAN: [&str; 13] = [
+        "layanan", "platform", "shopee", "penjual", "kami", "tim", "pembeli", "gudang", "alamat",
+        "seller", "pusat", "bagian", "customer",
+    ];
+    let luar = |k: &String| {
+        k.contains("kementerian")
+            || k.contains("ombudsman")
+            || ["media", "medianya", "polisi"].contains(&k.as_str())
+    };
     let diadukan = teks.split(['.', '!', '?', ';']).any(|kalimat| {
         let k: Vec<String> = kata(kalimat).collect();
-        let lapor = |k: &String| {
-            ["lapor", "laporkan", "adukan", "sebarkan"]
+        k.iter().enumerate().any(|(i, verba)| {
+            // Hanya kata kerja tanpa objek yang memakai "pada" untuk tujuannya.
+            let tanpa_objek = verba.ends_with("lapor") || verba == "mengadu";
+            let lapor = tanpa_objek
+                || verba == "laporan"
+                || ["laporkan", "adukan", "sebarkan", "nyebarkan"]
+                    .iter()
+                    .any(|a| verba.ends_with(a));
+            let sisa = &k[i + 1..];
+            let depan = sisa
                 .iter()
-                .any(|a| k.ends_with(a))
-        };
-        k.iter().position(lapor).is_some_and(|i| {
-            let mut sisa = k[i + 1..]
-                .iter()
-                .skip_while(|k| *k != "ke" && *k != "kepada");
-            sisa.next().is_some()
-                && sisa.find(|k| *k != "pihak").is_some_and(|tujuan| {
-                    !["layanan", "platform", "shopee", "penjual", "kami", "tim"]
-                        .contains(&tujuan.as_str())
-                })
+                .position(|k| k == "ke" || k == "kepada")
+                .or_else(|| {
+                    (tanpa_objek && sisa.first().is_some_and(|k| k == "pada")).then_some(0)
+                });
+            let Some(j) = depan.filter(|_| lapor) else {
+                return false;
+            };
+            let tujuan = &sisa[j + 1..];
+            tujuan.iter().any(luar)
+                // "laporan" itu kata benda; tujuannya hanya dinilai bila jelas pihak luar.
+                || verba != "laporan"
+                    && tujuan
+                        .iter()
+                        .find(|k| *k != "pihak")
+                        .is_some_and(|t| !AMAN.contains(&t.as_str()))
         })
     }) || kata_kata
         .windows(2)
         .any(|w| (w[0] == "jalur" || w[0] == "langkah") && w[1] == "hukum");
     // "ju.ta" dan "R.p": tanda baca selain tanda hubung di tengah kata.
     let huruf: Vec<char> = teks.chars().collect();
-    let terpecah = huruf.windows(3).any(|w| {
-        w[0].is_alphabetic()
+    let terpecah = huruf.windows(3).find_map(|w| {
+        (w[0].is_alphabetic()
             && w[2].is_alphabetic()
-            && !(w[1].is_alphanumeric() || w[1].is_whitespace() || w[1] == '-')
+            && !(w[1].is_alphanumeric() || w[1].is_whitespace() || w[1] == '-'))
+            .then_some(w[1])
     });
     // Daftar putih, supaya huruf kembaran dan karakter tak terlihat tidak bisa menyelinap.
     let asing =
@@ -176,8 +198,8 @@ pub(crate) fn saring(teks: &str) -> Option<Cela> {
             .any(|k| ["rp", "idr", "jt", "rb"].contains(&k.as_str()))
     {
         Some(Cela::Angka)
-    } else if teks.chars().any(asing) || terpecah {
-        Some(Cela::Karakter)
+    } else if let Some(c) = teks.chars().find(|&c| asing(c)).or(terpecah) {
+        Some(Cela::Karakter(c))
     } else if memuat(&["jamin"])
         || kata_kata
             .iter()
@@ -190,6 +212,22 @@ pub(crate) fn saring(teks: &str) -> Option<Cela> {
     } else {
         None
     }
+}
+
+/// Sebab yang menunjuk tandanya. Teks tetap (bukan `format!`) karena `Galat` membawa `&'static str`.
+pub(crate) fn sebut_tanda(c: char) -> &'static str {
+    macro_rules! sebut {
+        ($($t:literal)*) => {
+            match c {
+                $($t => concat!(
+                    "Ada tanda ", $t, " yang bermasalah. Hapus, atau beri spasi sesudahnya."
+                ),)*
+                _ => "Ada emoji atau huruf asing. Pakai huruf dan tanda baca biasa.",
+            }
+        };
+    }
+    sebut!('.' ',' ';' ':' '?' '!' '(' ')' '\'' '"' '/' '%' '&' '+' '=' '#' '@' '*' '_' '[' ']'
+        '{' '}' '<' '>' '|' '\\' '^' '~' '`' '$')
 }
 
 /// Nomor pesanan kasus ini sendiri boleh disebut; angka lain, termasuk nomor lain, tidak.
@@ -213,7 +251,7 @@ fn tolak_narasi(teks: &str, nomor: Option<&str>) -> Option<&'static str> {
     }
     Some(match saring(&sisa)? {
         Cela::Angka => "Hapus angka dan nominal. Nominal sudah ditulis otomatis.",
-        Cela::Karakter => "Pakai huruf dan tanda baca biasa.",
+        Cela::Karakter(c) => sebut_tanda(c),
         Cela::Janji => "Hapus kalimat yang menjanjikan atau memastikan hasil.",
         Cela::Ancaman => "Hapus ancaman. Cukup minta diperiksa dan dikembalikan.",
     })
@@ -787,6 +825,48 @@ mod uji {
             "Kami sebarkan ke media.",
         ] {
             assert_eq!(saring(teks), Some(Cela::Ancaman), "{teks}");
+        }
+    }
+
+    #[test]
+    fn tujuan_aman_dan_pihak_luar() {
+        for teks in [
+            "Kami melapor ke pembeli.",
+            "Sudah kami laporkan ke gudang.",
+            "Kami laporkan ke alamat toko.",
+            "Kami laporkan ke seller support.",
+            "Sudah dilaporkan ke pusat bantuan.",
+            "Kami laporkan ke bagian keuangan.",
+            "Kami melapor kepada customer service.",
+            "Sesuai laporan, paket dikirim ke kota lain.",
+            "Kami melaporkan selisih pada pesanan ini.",
+        ] {
+            assert_eq!(saring(teks), None, "{teks}");
+        }
+        for teks in [
+            "Kami akan menyebarkan ke media.",
+            "Kami akan mengadu ke lembaga konsumen.",
+            "Kami akan mengadu pada lembaga konsumen.",
+            "Kami akan lapor pada lembaga konsumen.",
+            "Kami siapkan laporan ke kementerian.",
+            "Kami laporkan ke pusat pengaduan kementerian.",
+            "Kami adukan ke bagian ombudsman.",
+            "Kami laporkan ke tim media.",
+            "Kami lapor ke layanan polisi.",
+        ] {
+            assert_eq!(saring(teks), Some(Cela::Ancaman), "{teks}");
+        }
+    }
+
+    #[test]
+    fn sebab_menyebut_tanda_yang_bermasalah() {
+        for (teks, tanda) in [
+            ("Potongan % ini keliru.", "tanda %"),
+            ("Mohon ditinjau.Terima kasih.", "tanda ."),
+            ("Mohon ditinjau \u{1f64f}", "emoji"),
+        ] {
+            let sebab = tolak_narasi(teks, None).unwrap();
+            assert!(sebab.contains(tanda), "{teks}: {sebab}");
         }
     }
 
