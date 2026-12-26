@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Alur gerbang M2 lewat HTTP terhadap server yang sudah jalan (`cargo run --bin lokal`).
 # Bisa dengan AI_AKTIF=0 maupun 1. Butuh curl dan node. BASIS=http://127.0.0.1:3000
+# WAJIB_AI=1: gagal bila AI tidak benar-benar mengerjakannya.
 set -euo pipefail
 
 BASIS=${BASIS:-http://127.0.0.1:3000}
 NARASI="Mohon potongan ini ditinjau dan dananya dikembalikan. Terima kasih."
+WAJIB_AI=${WAJIB_AI:-0}
 COOKIE=""
 ISI=""
+PANGGILAN=0
 
 gagal() {
   echo "GAGAL: $*" >&2
@@ -36,10 +39,15 @@ jalankan() {
   local i acara data jeda
   for i in $(seq 1 60); do
     minta POST "/api/jalan/$1/lanjut"
+    PANGGILAN=$((PANGGILAN + 1))
     acara=$(printf '%s\n' "$ISI" | sed -n 's/^event: //p' | tail -n 1)
     data=$(printf '%s\n' "$ISI" | sed -n 's/^data: //p' | tail -n 1)
     case $acara in
-      selesai) return 0 ;;
+      selesai)
+        minta GET "/api/jalan/$1"
+        [ "$WAJIB_AI" != 1 ] || [ "$(ambil d.mode)" = ai ] || gagal "jalan $1 memakai mode $(ambil d.mode)"
+        return 0
+        ;;
       lanjut)
         jeda=$(printf '%s' "$data" | sed -n 's/.*"tunggu":\([0-9]*\).*/\1/p')
         [ -z "$jeda" ] || { echo "  menunggu kuota $jeda detik"; sleep "$jeda"; }
@@ -58,6 +66,10 @@ id_kasus() {
   printf '%s' "$id"
 }
 
+sama() {
+  [ "$2" = "$3" ] || gagal "$1: $2, seharusnya $3"
+}
+
 pastikan() {
   minta GET "/api/kasus/$1"
   local status
@@ -66,7 +78,7 @@ pastikan() {
   echo "  status $status"
 }
 
-# Setujui surat terbaru (disusun dulu bila perlu), lalu kirim.
+# setujui ID NOMINAL VERSI JENIS: surat terbaru (disusun dulu bila perlu), lalu kirim.
 setujui() {
   minta GET "/api/kasus/$1"
   if [ "$(ambil d.status)" != siap ] || [ -z "$(ambil d.surat?.id)" ]; then
@@ -75,6 +87,9 @@ setujui() {
   local badan
   badan=$(ambil 'JSON.stringify({surat_id: d.surat.id, sidik: d.surat.sidik})')
   echo "  surat versi $(ambil d.surat.versi) ($(ambil d.surat.jenis)), $(ambil d.surat.nominal) rupiah"
+  sama "nominal surat" "$(ambil d.surat.nominal)" "$2"
+  sama "versi surat" "$(ambil d.surat.versi)" "$3"
+  sama "jenis surat" "$(ambil d.surat.jenis)" "$4"
   minta POST "/api/kasus/$1/setujui" "$badan"
   jalankan "$(ambil d.jalan_id)"
   pastikan "$1" terkirim
@@ -83,6 +98,7 @@ setujui() {
 maju() {
   minta POST /api/simulasi/maju "{\"hari_kerja\":$1}"
   echo "  hari toko $(ambil d.hari_ini)"
+  sama "hari toko" "$(ambil d.hari_ini)" "$2"
 }
 
 echo "1. buka toko contoh"
@@ -92,21 +108,30 @@ COOKIE=$(curl -sS -m 30 -o /dev/null -D - "$BASIS/api/ruang" |
 minta POST /api/ruang/contoh
 
 echo "2. periksa"
+mulai=$SECONDS
 minta POST /api/jalan
-jalankan "$(ambil d.id)"
+jalan=$(ambil d.id)
+jalankan "$jalan"
+lama=$((SECONDS - mulai))
+langkah=$(ambil d.langkah.length)
+echo "  $langkah langkah, $PANGGILAN panggilan lanjut, $lama detik"
 minta GET /api/ruang
-echo "  mode AI: $(ambil d.mode_ai), bisa ditagih $(ambil d.angka.bisa_ditagih)"
+ai=$(ambil d.mode_ai)
+echo "  mode AI: $ai, bisa ditagih $(ambil d.angka.bisa_ditagih)"
+[ "$WAJIB_AI" != 1 ] || sama mode_ai "$ai" true
+[ "$ai" = true ] && harap=6088000 || harap=6059500
+sama bisa_ditagih "$(ambil d.angka.bisa_ditagih)" "$harap"
 satu=$(id_kasus SIM-1001)
 dua=$(id_kasus SIM-1003)
 
 echo "3. setujui SIM-1001 dan SIM-1003"
-setujui "$satu"
-setujui "$dua"
+setujui "$satu" 1953000 1 pertama
+setujui "$dua" 41250 1 pertama
 
 echo "4. platform diam"
-maju 14
+maju 14 2027-01-19
 pastikan "$satu" terkirim
-maju 1
+maju 1 2027-01-20
 pastikan "$satu" tanpa_jawaban
 pastikan "$dua" tanpa_jawaban
 
@@ -118,12 +143,13 @@ done
 echo "  $(wc -l <<<"$ISI") baris"
 
 echo "6. surat lanjutan SIM-1001"
-setujui "$satu"
+setujui "$satu" 1953000 2 lanjutan
 
 echo "7. platform setuju"
 minta POST /api/simulasi/balas "{\"kasus_id\":\"$satu\",\"jenis\":\"setuju\"}"
 if [ "$(ambil d.status)" = terkirim ]; then
   # Tanpa AI (atau AI ragu) penjual yang menyatakan artinya.
+  [ "$WAJIB_AI" != 1 ] || gagal "balasan harus diartikan manual"
   minta GET "/api/kasus/$satu"
   [ "$(ambil d.pertanyaan?.cara)" = pilih_arti_balasan ] || gagal "balasan tidak ditanyakan"
   keputusan=$(ambil d.pertanyaan.keputusan_id)
@@ -137,4 +163,4 @@ minta POST /api/simulasi/cairkan "{\"kasus_id\":\"$satu\"}"
 pastikan "$satu" kembali
 
 minta DELETE /api/ruang
-echo "LULUS"
+echo "LULUS ($PANGGILAN panggilan lanjut)"

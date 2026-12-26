@@ -407,42 +407,7 @@ async fn balasan_minta_bukti(db: PgPool) {
 async fn uang_cair_sebagian(db: PgPool) {
     let t = toko(&db).await;
     let id = terkirim(&db, &t, "SIM-1001").await;
-    let judul = [
-        "No.",
-        "Tanggal Penyesuaian",
-        "Tipe Penyesuaian",
-        "Alasan",
-        "Biaya Penyesuaian",
-        "No. Pesanan",
-    ];
-    let isi = buku(&[
-        (
-            "Income",
-            vec![vec![T("No. Pesanan"), T("Total Penghasilan")]],
-        ),
-        (
-            "Adjustment",
-            vec![
-                judul.map(T).into(),
-                vec![
-                    A(1.0),
-                    T("2026-12-28"),
-                    T("Pengembalian ongkir retur"),
-                    K,
-                    A(953_000.0),
-                    T("SIM-1001"),
-                ],
-            ],
-        ),
-    ]);
-    let r = ruang(&db, t.id).await;
-    let berkas = db::laporan::baca(&isi).await.unwrap();
-    let mut tx = db.begin().await.unwrap();
-    db::laporan::simpan(&mut tx, t.id, "sebagian.xlsx", berkas)
-        .await
-        .unwrap();
-    kasus::sinkron(&mut tx, &r).await.unwrap();
-    tx.commit().await.unwrap();
+    unggah(&db, &t, &[("Pengembalian ongkir retur", 953_000.0)]).await;
     assert_eq!(lihat(&t, id).await["status"], "terkirim");
 
     maju(&t, 15).await;
@@ -453,6 +418,46 @@ async fn uang_cair_sebagian(db: PgPool) {
         "{}",
         s.isi
     );
+    let (kode, _, isi) = berkas(&t, id).await;
+    assert_eq!(kode, 200);
+    for bagian in [
+        "28 Des 2026 - Uang masuk Rp953.000 (susulan.xlsx, sheet Adjustment, baris 2)",
+        "Sisa tagihan saat ini: Rp1.000.000",
+    ] {
+        assert!(isi.contains(bagian), "{bagian}\n{isi}");
+    }
+}
+
+/// Laporan berisi penyesuaian untuk SIM-1001, masuk seperti unggahan biasa.
+async fn unggah(db: &PgPool, t: &Toko, baris: &[(&'static str, f64)]) {
+    let judul = [
+        "No.",
+        "Tanggal Penyesuaian",
+        "Tipe Penyesuaian",
+        "Alasan",
+        "Biaya Penyesuaian",
+        "No. Pesanan",
+    ];
+    let mut sesuai: Vec<Vec<_>> = vec![judul.map(T).into()];
+    for &(tipe, jumlah) in baris {
+        let (tanggal, nomor) = (T("2026-12-28"), T("SIM-1001"));
+        sesuai.push(vec![A(1.0), tanggal, T(tipe), K, A(jumlah), nomor]);
+    }
+    let isi = buku(&[
+        (
+            "Income",
+            vec![vec![T("No. Pesanan"), T("Total Penghasilan")]],
+        ),
+        ("Adjustment", sesuai),
+    ]);
+    let berkas = db::laporan::baca(&isi).await.unwrap();
+    let r = ruang(db, t.id).await;
+    let mut tx = db.begin().await.unwrap();
+    db::laporan::simpan(&mut tx, t.id, "susulan.xlsx", berkas)
+        .await
+        .unwrap();
+    kasus::sinkron(&mut tx, &r).await.unwrap();
+    tx.commit().await.unwrap();
 }
 
 #[sqlx::test]
@@ -584,4 +589,222 @@ async fn dua_kasus_terkirim_penjual_memilih(db: PgPool) {
         (&d["status"], &d["pertanyaan"]),
         (&json!("terkirim"), &Value::Null)
     );
+}
+
+/// Dua balasan ambigu, satu diartikan setuju, satunya dibiarkan.
+async fn dijanjikan_dengan_sisa_ambigu(db: &PgPool, t: &Toko) -> Uuid {
+    let id = terkirim(db, t, "SIM-1001").await;
+    balas(t, id, "tolak").await;
+    balas(t, id, "setuju").await;
+    tafsirkan(t, id, "keberatan_disetujui").await;
+    assert_eq!(lihat(t, id).await["status"], "dijanjikan");
+    id
+}
+
+#[sqlx::test]
+async fn balasan_ambigu_tersisa_tidak_menghalangi_uang(db: PgPool) {
+    let t = toko(&db).await;
+    let id = dijanjikan_dengan_sisa_ambigu(&db, &t).await;
+    cairkan(&t, id).await;
+    assert_eq!(lihat(&t, id).await["status"], "kembali");
+}
+
+#[sqlx::test]
+async fn balasan_ambigu_tersisa_tidak_menghalangi_surat_lanjutan(db: PgPool) {
+    let t = toko(&db).await;
+    let id = dijanjikan_dengan_sisa_ambigu(&db, &t).await;
+    maju(&t, 15).await;
+    assert_eq!(lihat(&t, id).await["status"], "siap");
+    assert_eq!(susun(&db, &t, id).await.versi, 2);
+}
+
+#[sqlx::test]
+async fn pesan_susulan_ambigu_di_ruang_sendiri(db: PgPool) {
+    let t = toko(&db).await;
+    let id = id_kasus(&db, &t, "SIM-1001").await;
+    sqlx::query("UPDATE ruang SET mode = 'sendiri' WHERE id = $1")
+        .bind(t.id)
+        .execute(&db)
+        .await
+        .unwrap();
+    let r = Ruang {
+        mode: Mode::Sendiri,
+        ..ruang(&db, t.id).await
+    };
+    let mut tx = db.begin().await.unwrap();
+    let s = surat::susun(&mut tx, &r, id, NARASI, Penulis::Ai)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let badan = json!({ "surat_id": s.id.to_string(), "sidik": hex(&s.sidik),
+        "tanggal": "2026-12-28" });
+    ok(&t, "POST", &format!("/api/kasus/{id}/kirim-sendiri"), badan).await;
+    let tempel = |teks: &str| json!({ "teks": teks, "tanggal": "2026-12-28" });
+    let setuju = tempel("Keberatan Anda untuk SIM-1001 disetujui.");
+    ok(&t, "POST", "/api/pesan", setuju).await;
+    tafsirkan(&t, id, "keberatan_disetujui").await;
+    let susulan = tempel("Keberatan Anda untuk SIM-1001 sudah kami terima.");
+    ok(&t, "POST", "/api/pesan", susulan).await;
+    unggah(&db, &t, &[("Pengembalian ongkir retur", 1_953_000.0)]).await;
+    assert_eq!(lihat(&t, id).await["status"], "kembali");
+}
+
+/// SIM-1001 dan SIM-1003 terkirim, lalu dijadikan dua kasus satu pesanan.
+async fn dua_terkirim(db: &PgPool, t: &Toko) -> (Uuid, Uuid) {
+    let satu = terkirim(db, t, "SIM-1001").await;
+    let dua = terkirim(db, t, "SIM-1003").await;
+    // Data contoh tidak punya pesanan dengan dua potongan, jadi dipindahkan.
+    sqlx::query(
+        "UPDATE kasus SET pesanan_id = (SELECT pesanan_id FROM kasus WHERE id = $1) WHERE id = $2",
+    )
+    .bind(satu)
+    .bind(dua)
+    .execute(db)
+    .await
+    .unwrap();
+    (satu, dua)
+}
+
+#[sqlx::test]
+async fn balasan_belum_dipilih_tetap_ditanyakan(db: PgPool) {
+    let t = toko(&db).await;
+    let (satu, dua) = dua_terkirim(&db, &t).await;
+    balas(&t, satu, "setuju").await;
+    tafsirkan(&t, satu, "keberatan_disetujui").await;
+    cairkan(&t, satu).await;
+    assert_eq!(lihat(&t, satu).await["status"], "kembali");
+    // Sinkron lagi tanpa data baru.
+    ok(&t, "GET", "/api/ruang", Value::Null).await;
+    let d = lihat(&t, dua).await;
+    assert_eq!(
+        (&d["status"], &d["pertanyaan"]["cara"]),
+        (&json!("terkirim"), &json!("pilih_kasus")),
+        "{d}"
+    );
+}
+
+#[sqlx::test]
+async fn pilihan_balasan_tidak_hilang(db: PgPool) {
+    let t = toko(&db).await;
+    let (satu, dua) = dua_terkirim(&db, &t).await;
+    let pilih = json!({ "balasan_ini": true });
+    // Pilihan lama milik kasus yang sama.
+    let lama = Uuid::nil().to_string();
+    sqlx::query("UPDATE kasus SET jawaban = jsonb_build_object('balasan', jsonb_build_array($2)) WHERE id = $1")
+        .bind(satu)
+        .bind(&lama)
+        .execute(&db)
+        .await
+        .unwrap();
+    balas(&t, satu, "setuju").await;
+    tafsirkan(&t, satu, "keberatan_disetujui").await;
+    ok(
+        &t,
+        "POST",
+        &format!("/api/kasus/{satu}/jawab"),
+        pilih.clone(),
+    )
+    .await;
+    let pertama: Uuid = sqlx::query_scalar(
+        "SELECT id FROM keputusan WHERE ruang_id = $1 AND aktif AND jenis = 'keberatan_disetujui'",
+    )
+    .bind(t.id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    balas(&t, dua, "setuju").await;
+    tafsirkan(&t, dua, "keberatan_disetujui").await;
+    let d = ok(&t, "POST", &format!("/api/kasus/{dua}/jawab"), pilih).await;
+    assert_eq!(d["status"], "dijanjikan");
+    let jumlah: i32 = sqlx::query_scalar(
+        "SELECT jsonb_array_length(jawaban->'balasan') FROM kasus WHERE id = $1",
+    )
+    .bind(dua)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(jumlah, 1);
+
+    // Koreksi memberi keputusan baris baru; pilihannya menempel pada pesannya.
+    let rute = format!("/api/keputusan/{pertama}/koreksi");
+    ok(&t, "POST", &rute, json!({ "jenis": "keberatan_ditolak" })).await;
+    let d = lihat(&t, dua).await;
+    assert_eq!(d["status"], "dijanjikan", "{d}");
+    let milik: String = sqlx::query_scalar("SELECT jawaban->>'balasan' FROM kasus WHERE id = $1")
+        .bind(satu)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert!(milik.starts_with('[') && milik.contains(&lama), "{milik}");
+}
+
+#[sqlx::test]
+async fn dua_balasan_berlawanan_ditanyakan(db: PgPool) {
+    let t = toko(&db).await;
+    let id = terkirim(&db, &t, "SIM-1001").await;
+    balas(&t, id, "tolak").await;
+    balas(&t, id, "setuju").await;
+    // Keduanya jelas sebelum sempat disinkronkan.
+    let dua: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, kutipan FROM keputusan WHERE ruang_id = $1 AND kutipan LIKE 'Keberatan%'",
+    )
+    .bind(t.id)
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    let r = ruang(&db, t.id).await;
+    let mut tx = db.begin().await.unwrap();
+    for (keputusan, kutipan) in dua {
+        let arti = if kutipan.contains("ditolak") {
+            "keberatan_ditolak"
+        } else {
+            "keberatan_disetujui"
+        };
+        db::pesan::koreksi(&mut tx, t.id, keputusan, arti, None, None)
+            .await
+            .unwrap();
+    }
+    kasus::sinkron(&mut tx, &r).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(lihat(&t, id).await["status"], "terkirim");
+    // Arti yang sama untuk keduanya menyelesaikannya.
+    tafsirkan(&t, id, "keberatan_disetujui").await;
+    if lihat(&t, id).await["status"] == "terkirim" {
+        tafsirkan(&t, id, "keberatan_disetujui").await;
+    }
+    assert_eq!(lihat(&t, id).await["status"], "dijanjikan");
+}
+
+#[sqlx::test]
+async fn cairkan_hanya_sisanya(db: PgPool) {
+    let t = toko(&db).await;
+    let id = terkirim(&db, &t, "SIM-1001").await;
+    unggah(&db, &t, &[("Pengembalian ongkir retur", 953_000.0)]).await;
+    cairkan(&t, id).await;
+    assert_eq!(lihat(&t, id).await["status"], "kembali");
+    let jumlah: i64 = sqlx::query_scalar(
+        "SELECT a.jumlah FROM penyesuaian a JOIN laporan l ON l.id = a.laporan_id
+         WHERE a.ruang_id = $1 AND l.nama LIKE 'pencairan%'",
+    )
+    .bind(t.id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(jumlah, 1_000_000);
+}
+
+#[sqlx::test]
+async fn letak_uang_menurut_jenis(db: PgPool) {
+    let t = toko(&db).await;
+    let id = terkirim(&db, &t, "SIM-1001").await;
+    let baris = [
+        ("Pengembalian ongkir retur", 1_953_000.0),
+        ("Pengembalian biaya administrasi", 5_000.0),
+    ];
+    unggah(&db, &t, &baris).await;
+    let d = lihat(&t, id).await;
+    assert_eq!(d["status"], "kembali");
+    let sebab = d["riwayat"].as_array().unwrap().last().unwrap()["sebab"].to_string();
+    assert!(sebab.contains("sheet Adjustment baris 2"), "{sebab}");
 }

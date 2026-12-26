@@ -253,8 +253,7 @@ pub async fn jawab(
                 .await?
                 .filter(|b| b.pilih_kasus)
                 .ok_or(Galat::StatusTidakSah)?;
-            let jawaban = json!({ "balasan": balasan.keputusan_id.to_string() }).to_string();
-            db::kasus::jawab(&mut tx, ruang.id, kasus.id, &jawaban).await?;
+            kasus::pilih_balasan(&mut tx, ruang.id, &kasus, &balasan).await?;
         } else {
             let ditanya = if j.tetap_ajukan.is_some() {
                 "pilihan_lewat_tenggat"
@@ -453,8 +452,11 @@ pub async fn berkas_sengketa(
     Path(id): Path<String>,
 ) -> Result<Response, Galat> {
     let id = uuid(&id)?;
-    let mut db = k.db.acquire().await?;
-    let (nama, isi) = surat::berkas_sengketa(&mut db, ruang.id, id).await?;
+    // Satu transaksi berkunci: bagian-bagian berkasnya harus dari keadaan yang sama.
+    let mut tx = k.db.begin().await?;
+    let hari_ini = db::laporan::kunci(&mut tx, ruang.id).await?.1;
+    let ruang = Ruang { hari_ini, ..ruang };
+    let (nama, isi) = surat::berkas_sengketa(&mut tx, &ruang, id).await?;
     Ok((
         [
             (

@@ -8,8 +8,7 @@ use crate::{
     kalender::tambah_hari_kerja,
     kasus,
     rute::ruang::{Mode, Ruang},
-    simulasi,
-    uang::Rupiah,
+    simulasi, surat,
 };
 use axum::{Json, body::Bytes, extract::State};
 use serde_json::{Value, json};
@@ -114,11 +113,13 @@ pub async fn cairkan(
     let (mut tx, ruang) = buka(&k, ruang).await?;
     let c = db::kasus::satu(&mut tx, ruang.id, id).await?;
     let sah = ["terkirim", "tanpa_jawaban", "dijanjikan", "menunggu"];
-    let nominal = c
-        .isi
-        .nominal
-        .filter(|_| sah.contains(&c.isi.status.as_str()));
-    let nominal = Rupiah(nominal.ok_or(Galat::StatusTidakSah)?);
+    if !sah.contains(&c.isi.status.as_str()) {
+        return Err(Galat::StatusTidakSah);
+    }
+    let nominal = surat::sisa(&mut tx, &ruang, &c).await?;
+    if nominal.0 <= 0 {
+        return Err(Galat::StatusTidakSah);
+    }
     let nomor = db::surat::sebutan(&mut tx, ruang.id, &[id]).await?.concat();
     let pesanan = c.pesanan_id.map(|_| nomor.as_str());
     let isi = simulasi::laporan_pencairan(&c.jenis, pesanan, nominal, ruang.hari_ini)?;

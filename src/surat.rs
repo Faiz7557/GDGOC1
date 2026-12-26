@@ -298,9 +298,10 @@ penyelesaian sengketa.";
 /// pernah diam atau menolak.
 pub async fn berkas_sengketa(
     tx: &mut PgConnection,
-    ruang_id: Uuid,
+    ruang: &Ruang,
     kasus_id: Uuid,
 ) -> Result<(String, String), Galat> {
+    let ruang_id = ruang.id;
     let rincian = db::kasus::rincian(tx, ruang_id, kasus_id).await?;
     let riwayat = rincian["riwayat"].as_array().ok_or(Galat::Gangguan)?;
     if !riwayat
@@ -310,16 +311,38 @@ pub async fn berkas_sengketa(
         return Err(Galat::TidakAda);
     }
     let nomor = rincian["nomor_pesanan"].as_str();
-    let kejadian = db::surat::kejadian(tx, ruang_id, kasus_id).await?;
+    let mut kejadian = db::surat::kejadian(tx, ruang_id, kasus_id).await?;
+    let k = db::kasus::satu(tx, ruang_id, kasus_id).await?;
+    let semua = db::kasus::semua(tx, ruang_id).await?;
+    let (pesanan, toko) = db::kasus::muat(tx, ruang_id, k.pesanan_id, &semua).await?;
+    let data = k.pesanan_id.and_then(|p| pesanan.get(&p)).unwrap_or(&toko);
+    let jenis = kasus::jenis_dari(&k.jenis)?;
+    for u in kasus::uang_masuk(tx, ruang_id, jenis, data).await? {
+        let apa = format!(
+            "Uang masuk {} ({}, sheet Adjustment, baris {})",
+            Rupiah(u.jumlah),
+            rapikan(&u.laporan),
+            u.baris
+        );
+        // Tanpa tanggal di laporan: diletakkan di akhir urutan.
+        kejadian.push((u.tanggal.unwrap_or(NaiveDate::MAX), apa, None));
+    }
+    kejadian.sort_by_key(|k| k.0);
+    let sisa = sisa(tx, ruang, &k).await?;
     let surat = db::surat::terkirim(tx, ruang_id, kasus_id).await?;
 
     let mut isi = format!(
-        "Berkas sengketa, {}\n\nUrutan kejadian\n",
+        "Berkas sengketa, {}\nSisa tagihan saat ini: {sisa}\n\nUrutan kejadian\n",
         nomor.map_or_else(|| "PPh 22 Agustus 2026".into(), |n| format!("pesanan {n}"))
     );
     for (hari, apa, teks) in kejadian {
         let teks = teks.map_or_else(String::new, |t| format!(": \"{}\"", kutipan(&t)));
-        isi += &format!("- {} - {apa}{teks}\n", tanggal(&hari.to_string()));
+        let hari = if hari == NaiveDate::MAX {
+            "Tanggal tidak tertulis".into()
+        } else {
+            tanggal(&hari.to_string())
+        };
+        isi += &format!("- {hari} - {apa}{teks}\n");
     }
     isi += "\nSurat yang dikirim\n";
     for s in surat {
@@ -395,6 +418,8 @@ async fn putusan(tx: &mut PgConnection, ruang: &Ruang, k: &Kasus) -> Result<Kini
     let semua = db::kasus::semua(tx, ruang.id).await?;
     let (pesanan, toko) = db::kasus::muat(tx, ruang.id, k.pesanan_id, &semua).await?;
     let data = k.pesanan_id.and_then(|p| pesanan.get(&p)).unwrap_or(&toko);
+    let kiriman = db::kasus::kiriman(tx, ruang.id).await?;
+    let data = &kasus::tanpa_balasan(data, kiriman.get(&k.id));
     let jenis = kasus::jenis_dari(&k.jenis)?;
     let nilai = |d| kasus::isi_dari(crate::aturan::periksa(jenis, d, ruang.hari_ini).putusan);
     let isi = nilai(data);
@@ -413,6 +438,15 @@ async fn putusan(tx: &mut PgConnection, ruang: &Ruang, k: &Kasus) -> Result<Kini
         laporan_sampai: data.cakupan.iter().map(|c| c.1).max(),
         isi,
     })
+}
+
+/// Tagihan yang masih tersisa menurut laporan terbaru; nominal kasus beku sesudah surat dikirim.
+pub(crate) async fn sisa(tx: &mut PgConnection, ruang: &Ruang, k: &Kasus) -> Result<Rupiah, Galat> {
+    let isi = putusan(tx, ruang, k).await?.isi;
+    Ok(Rupiah(match isi.alasan.as_deref() {
+        Some("sudah_dikembalikan") => 0,
+        _ => isi.nominal.or(k.isi.nominal).unwrap_or(0),
+    }))
 }
 
 /// Isi surat dari data saat ini. Hanya narasi yang datang dari luar.

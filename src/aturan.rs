@@ -201,6 +201,19 @@ fn kredit(d: &DataPesanan) -> impl Iterator<Item = &Angka> {
         .filter(|a| a.jumlah > NOL && !teks(a).contains("pph"))
 }
 
+/// Uang yang sudah masuk untuk satu jenis; yang beralamat kepadanya lebih dulu, lalu yang terbaru.
+pub(crate) fn uang_untuk(jenis: Jenis, d: &DataPesanan) -> Vec<&Angka> {
+    let mut uang: Vec<&Angka> = if jenis == Jenis::PphAgustus {
+        pengembalian_pph(d).collect()
+    } else {
+        kredit(d)
+            .filter(|a| milik(a).is_none_or(|j| j == jenis))
+            .collect()
+    };
+    uang.sort_by_key(|a| (milik(a) != Some(jenis), std::cmp::Reverse(a.tanggal)));
+    uang
+}
+
 /// Jenis yang jelas disebut teks sebuah kredit (R30).
 fn milik(a: &Angka) -> Option<Jenis> {
     let t = teks(a);
