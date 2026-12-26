@@ -28,10 +28,11 @@ Kamu membantu pemilik toko online memeriksa potongan di laporan penghasilannya.
 Cara kerja:
 1. Panggil buat_rencana dulu, 3 sampai 6 langkah, dengan bahasa sehari-hari.
 2. Panggil lihat_petunjuk untuk mendapat daftar kasus yang mungkin salah.
-3. Kasus yang jelas boleh diperiksa sekaligus lewat periksa_kasus.
+3. Periksa kasus berkelompok: satu periksa_kasus memuat sampai 6 kasus_id. Jangan satu-satu.
 4. Kasus yang ditahan digali satu per satu: lihat pesanannya, cari pesannya, baru putuskan
    apakah perlu menafsirkan pesan atau bertanya kepada penjual.
-5. Untuk tiap kasus berstatus siap atau tanpa_jawaban, panggil susun_surat.
+5. Susun surat berkelompok: satu susun_surat memuat semua kasus berstatus siap atau
+   tanpa_jawaban, sampai 6 sekaligus. Narasinya sopan, tanpa janji hasil dan tanpa ancaman.
 6. Akhiri dengan selesai.
 
 Batas:
@@ -55,7 +56,7 @@ pub enum JenisJalan {
 }
 
 impl JenisJalan {
-    fn nama(self) -> &'static str {
+    pub(crate) fn nama(self) -> &'static str {
         match self {
             JenisJalan::Periksa => "periksa",
             JenisJalan::Kawal => "kawal",
@@ -250,6 +251,11 @@ impl Pelaksana {
         let unread = db::kasus::pesan_belum_dibaca(&mut c, ruang_id).await?.len();
         drop(c);
 
+        // R5: pengiriman tidak memerlukan AI dan tidak memakan kuota.
+        if jalan.jenis == JenisJalan::Kirim.nama() {
+            return self.kirim(&lama).await;
+        }
+
         let aturan = jalan.mode == "aturan" || !self.k.otak.aktif();
         // Urutan tetap pendek dan harus sampai selesai, jadi batasnya hanya untuk AI.
         if !aturan && lama.len() >= MAKS_LANGKAH {
@@ -416,7 +422,47 @@ impl Pelaksana {
         Ok(json!({ "teks": format!("{awal} {}", alat::hitungan(&semua)) }))
     }
 
-    /// Mode tanpa AI. `susun_surat` dengan narasi templat menyusul di tugas 11.
+    /// Satu langkah `kirim_surat`, lalu `selesai`.
+    async fn kirim(&mut self, lama: &[db::jalan::Lama]) -> Result<(Option<Value>, bool), Galat> {
+        let (mut tx, milik) = self.buka().await?;
+        let terkirim = lama
+            .iter()
+            .find(|(alat, ..)| alat.as_deref() == Some("kirim_surat"));
+        let menunggu = db::kasus::semua(&mut tx, self.ruang.id)
+            .await?
+            .into_iter()
+            .find(|k| k.isi.status == "disetujui");
+        let (nama, h) = match (terkirim, menunggu) {
+            (None, Some(k)) => {
+                let argumen = json!({ "kasus_id": k.id.to_string() }).to_string();
+                let h =
+                    alat::jalankan(&mut tx, &self.ruang, self.jalan_id, "kirim_surat", &argumen)
+                        .await?;
+                ("kirim_surat", h)
+            }
+            _ => {
+                db::jalan::selesaikan(&mut tx, self.ruang.id, self.jalan_id).await?;
+                let teks = match terkirim {
+                    Some((_, None, _)) => "Pengiriman selesai. Tunggu tanggapan platform.",
+                    _ => "Tidak ada surat yang dikirim.",
+                };
+                let h = alat::HasilAlat {
+                    judul: "Selesai".into(),
+                    hasil: json!({ "teks": teks }),
+                };
+                ("selesai", h)
+            }
+        };
+        let b = Baru {
+            alat: Some(nama),
+            judul: h.judul,
+            hasil: h.hasil,
+            item: vec![],
+        };
+        Ok((Some(self.simpan(tx, milik, b).await?), nama == "selesai"))
+    }
+
+    /// Mode tanpa AI.
     async fn urutan_tetap(
         &mut self,
         lama: &[db::jalan::Lama],
@@ -431,10 +477,15 @@ impl Pelaksana {
             lama.iter()
                 .any(|(a, _, item)| a.as_deref() == Some(nama) && item == "[]")
         };
-        let nama = ["buat_rencana", "lihat_petunjuk", "periksa_kasus"]
-            .into_iter()
-            .find(|n| !sudah(n))
-            .unwrap_or("selesai");
+        let nama = [
+            "buat_rencana",
+            "lihat_petunjuk",
+            "periksa_kasus",
+            "susun_surat",
+        ]
+        .into_iter()
+        .find(|n| !sudah(n))
+        .unwrap_or("selesai");
         let (mut tx, milik) = self.buka().await?;
         db::jalan::mode_aturan(&mut tx, self.ruang.id, self.jalan_id).await?;
         let h = if nama == "selesai" {
@@ -444,20 +495,26 @@ impl Pelaksana {
             }
         } else if nama == "periksa_kasus" {
             // Semua sekaligus: batas 20 hanya untuk AI.
-            let semua: Vec<Uuid> = db::kasus::semua(&mut tx, self.ruang.id)
+            let semua: Vec<String> = db::kasus::semua(&mut tx, self.ruang.id)
                 .await?
                 .iter()
-                .map(|k| k.id)
+                .map(|k| k.id.to_string())
                 .collect();
             alat::HasilAlat {
                 judul: "Memeriksa kasus".into(),
                 hasil: alat::periksa(&mut tx, &self.ruang, &semua).await?,
             }
+        } else if nama == "susun_surat" {
+            alat::HasilAlat {
+                judul: "Menyusun surat".into(),
+                hasil: alat::susun_templat(&mut tx, &self.ruang).await?,
+            }
         } else {
             let argumen = match nama {
                 "buat_rencana" => json!({ "langkah": [
                     "Baca pesan baru", "Cari potongan yang mungkin salah",
-                    "Periksa tiap kasus dengan aturan", "Rangkum hasilnya" ] }),
+                    "Periksa tiap kasus dengan aturan", "Susun surat untuk yang layak",
+                    "Rangkum hasilnya" ] }),
                 _ => json!({}),
             };
             let argumen = argumen.to_string();
@@ -508,8 +565,5 @@ fn tiga_kali(lama: &[db::jalan::Lama]) -> bool {
     let [.., a, b, c] = lama else {
         return false;
     };
-    // `belum_tersedia` bukan kesalahan agen; hilang begitu surat dipasang (tugas 11).
-    c.1.as_deref().is_some_and(|g| g != "belum_tersedia")
-        && (&a.0, &a.1) == (&c.0, &c.1)
-        && (&b.0, &b.1) == (&c.0, &c.1)
+    c.1.is_some() && (&a.0, &a.1) == (&c.0, &c.1) && (&b.0, &b.1) == (&c.0, &c.1)
 }

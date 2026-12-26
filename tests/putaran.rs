@@ -179,7 +179,7 @@ async fn periksa_toko_contoh(db: PgPool) {
     let k1008 = id_kasus(&db, &ruang, "SIM-1008").await;
     let tafsir = json!({ "keputusan_id": id_keputusan(&db, &ruang, "SIM-1008").await,
                          "jenis": "banding_disetujui", "alasan": "Berpihak kepada toko." });
-    let surat = json!({ "kasus_id": k1008, "narasi": "Mohon dikembalikan." });
+    let surat = json!({ "daftar": [{ "kasus_id": k1008, "narasi": "Mohon dikembalikan." }] });
     let (k, _) = dengan(
         &db,
         vec![
@@ -231,8 +231,10 @@ async fn periksa_toko_contoh(db: PgPool) {
     .fetch_all(&db)
     .await
     .unwrap();
-    let belum = "belum_tersedia".to_string();
-    assert_eq!(galat, [(10, belum.clone()), (11, belum)]);
+    // Surat tersusun, tetapi tanpa persetujuan penjual tidak terkirim.
+    assert_eq!(galat, [(11, "menunggu_persetujuan".to_string())]);
+    let surat = "SELECT count(*) FROM surat WHERE ruang_id = $1";
+    assert_eq!(angka(&db, surat, &ruang).await, 1);
     assert_eq!(angka(&db, SIAP, &ruang).await, 6_088_000);
     assert_eq!(status(&db, &k1008).await, "siap");
     let ai = "SELECT count(*) FROM keputusan
@@ -460,6 +462,7 @@ async fn galat_sama_tiga_kali_pindah_mode(db: PgPool) {
             "buat_rencana",
             "lihat_petunjuk",
             "periksa_kasus",
+            "susun_surat",
             "selesai"
         ]
     );
@@ -490,6 +493,7 @@ async fn anggaran_habis_di_tengah(db: PgPool) {
             "buat_rencana",
             "lihat_petunjuk",
             "periksa_kasus",
+            "susun_surat",
             "selesai"
         ]
     );

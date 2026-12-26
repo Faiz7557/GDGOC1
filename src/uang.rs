@@ -70,6 +70,12 @@ impl Rupiah {
     }
 }
 
+impl From<i64> for Rupiah {
+    fn from(n: i64) -> Self {
+        Rupiah(n)
+    }
+}
+
 // Build rilis membungkus luapan tanpa suara; untuk uang lebih baik berhenti.
 const MELUAP: &str = "Rupiah meluap";
 

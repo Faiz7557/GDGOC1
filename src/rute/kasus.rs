@@ -1,11 +1,17 @@
 use crate::{
     Keadaan,
+    agen::putaran::JenisJalan,
     aturan::periode_klaim,
     dasar::{self, PASAL_14},
     db,
     galat::Galat,
+    kalender::tambah_hari_kerja,
     kasus::{self, Pelaku, Status},
-    rute::{data::galat_unggah, ruang::Ruang},
+    rute::{
+        data::galat_unggah,
+        ruang::{Mode, Ruang},
+    },
+    surat::{self, Penulis},
 };
 use axum::{
     Json,
@@ -28,7 +34,7 @@ fn uuid(teks: &str) -> Result<Uuid, Galat> {
     Uuid::parse_str(teks).map_err(|_| Galat::TidakAda)
 }
 
-fn tanggal(teks: &str) -> String {
+pub(crate) fn tanggal(teks: &str) -> String {
     const BULAN: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
     ];
@@ -147,6 +153,12 @@ async fn detail(tx: &mut PgConnection, ruang: &Ruang, id: Uuid) -> Result<Value,
         "teks": d.teks, "sumber": d.sumber, "tautan": d.tautan, "dicek": d.dicek,
     });
     k["pertanyaan"] = pertanyaan(tx, ruang, &k).await?;
+    let mut s = db::surat::lihat(tx, ruang.id, id).await?;
+    if !s.is_null() {
+        s["cara"] = json!(surat::cara(ruang.mode));
+        s["batas_tanggapan"] = json!(tambah_hari_kerja(ruang.hari_ini, 14).to_string());
+    }
+    k["surat"] = s;
     Ok(k)
 }
 
@@ -289,6 +301,114 @@ pub async fn ajukan_lagi(
         let (ke, penjual) = (Status::Siap, Pelaku::Penjual);
         kasus::pindah(&mut tx, &ruang, kasus.id, ke, penjual, "ajukan lagi").await?;
     })
+}
+
+fn badan_json(badan: &[u8]) -> Result<Value, Galat> {
+    serde_json::from_slice(badan).map_err(|_| Galat::MasukanSalah)
+}
+
+/// Surat yang dilihat penjual: `{surat_id, sidik}`.
+fn dilihat(v: &Value) -> Result<(Uuid, &str), Galat> {
+    let surat_id = v["surat_id"].as_str().and_then(|t| Uuid::parse_str(t).ok());
+    Ok((
+        surat_id.ok_or(Galat::MasukanSalah)?,
+        v["sidik"].as_str().ok_or(Galat::MasukanSalah)?,
+    ))
+}
+
+pub async fn surat(
+    State(k): State<Keadaan>,
+    ruang: Ruang,
+    Path(id): Path<String>,
+    badan: Bytes,
+) -> Result<Json<Value>, Galat> {
+    ubah_kasus!(k, ruang, id, |tx, kasus| {
+        let v = badan_json(&badan)?;
+        let narasi = v["narasi"].as_str().ok_or(Galat::MasukanSalah)?;
+        surat::susun(&mut tx, &ruang, kasus.id, narasi, Penulis::Penjual).await?;
+    })
+}
+
+/// Penolakan karena datanya berubah: sesudah dibatalkan, kasus dan suratnya disegarkan supaya
+/// penjual punya versi baru untuk ditinjau.
+async fn sesudah_ditolak(k: &Keadaan, ruang: &Ruang, id: Uuid, e: Galat) -> Result<Galat, Galat> {
+    if matches!(e, Galat::SuratBerubah | Galat::StatusTidakSah) {
+        let mut tx = k.db.begin().await?;
+        let hari_ini = db::laporan::kunci(&mut tx, ruang.id).await?.1;
+        let ruang = Ruang { hari_ini, ..*ruang };
+        kasus::segarkan(&mut tx, &k.otak, &ruang).await?;
+        surat::segarkan(&mut tx, &ruang, id).await?;
+        tx.commit().await?;
+    }
+    Ok(e)
+}
+
+/// Izin dan jalan kirimnya tersimpan bersama atau tidak sama sekali; pengirimannya di `lanjut`.
+pub async fn setujui(
+    State(k): State<Keadaan>,
+    ruang: Ruang,
+    Path(id): Path<String>,
+    badan: Bytes,
+) -> Result<Json<Value>, Galat> {
+    let id = uuid(&id)?;
+    let v = badan_json(&badan)?;
+    let (surat_id, sidik) = dilihat(&v)?;
+    let mut tx = k.db.begin().await?;
+    let hasil = surat::setujui(&mut tx, &ruang, id, surat_id, sidik).await;
+    // Di ruang sendiri tidak ada yang bisa dikirim aplikasi; penjual memakai `kirim-sendiri`.
+    let hasil = hasil.and(match ruang.mode {
+        Mode::Contoh => Ok(()),
+        _ => Err(Galat::StatusTidakSah),
+    });
+    if let Err(e) = hasil {
+        drop(tx);
+        return Err(sesudah_ditolak(&k, &ruang, id, e).await?);
+    }
+    let perintah = "Kirim surat yang sudah disetujui penjual.";
+    let jalan = db::jalan::buat(&mut tx, ruang.id, JenisJalan::Kirim.nama(), perintah).await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "jalan_id": jalan.to_string() })))
+}
+
+pub async fn batal_setuju(
+    State(k): State<Keadaan>,
+    ruang: Ruang,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, Galat> {
+    ubah_kasus!(k, ruang, id, |tx, kasus| {
+        let penjual = Pelaku::Penjual;
+        surat::batal(&mut tx, &ruang, kasus.id, penjual, "izin dibatalkan").await?;
+    })
+}
+
+pub async fn kirim_sendiri(
+    State(k): State<Keadaan>,
+    ruang: Ruang,
+    Path(id): Path<String>,
+    badan: Bytes,
+) -> Result<Json<Value>, Galat> {
+    let id = uuid(&id)?;
+    let v = badan_json(&badan)?;
+    let (surat_id, sidik) = dilihat(&v)?;
+    let dikirim = v["tanggal"]
+        .as_str()
+        .and_then(|t| t.parse::<NaiveDate>().ok())
+        .filter(|&t| t <= ruang.hari_ini)
+        .ok_or(Galat::MasukanSalah)?;
+    let mut tx = k.db.begin().await?;
+    let hasil = match surat::setujui(&mut tx, &ruang, id, surat_id, sidik).await {
+        Ok(()) => surat::kirim(&mut tx, &ruang, id, "sendiri", dikirim)
+            .await
+            .map(drop),
+        Err(e) => Err(e),
+    };
+    if let Err(e) = hasil {
+        drop(tx);
+        return Err(sesudah_ditolak(&k, &ruang, id, e).await?);
+    }
+    let balasan = detail(&mut tx, &ruang, id).await?;
+    tx.commit().await?;
+    Ok(Json(balasan))
 }
 
 /// Tipe ditentukan dari isinya; header kiriman peramban tidak dipercaya.

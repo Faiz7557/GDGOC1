@@ -9,6 +9,7 @@ pub mod laporan;
 pub mod rute;
 pub mod samar;
 pub mod simulasi;
+pub mod surat;
 pub mod uang;
 
 use agen::gemini::{self, Gemini};
@@ -65,6 +66,16 @@ pub fn aplikasi(k: Keadaan) -> Router {
         .route("/api/kasus/{id}/tutup", post(rute_kasus::tutup))
         .route("/api/kasus/{id}/buka", post(rute_kasus::buka))
         .route("/api/kasus/{id}/ajukan-lagi", post(rute_kasus::ajukan_lagi))
+        .route("/api/kasus/{id}/surat", post(rute_kasus::surat))
+        .route("/api/kasus/{id}/setujui", post(rute_kasus::setujui))
+        .route(
+            "/api/kasus/{id}/batal-setuju",
+            post(rute_kasus::batal_setuju),
+        )
+        .route(
+            "/api/kasus/{id}/kirim-sendiri",
+            post(rute_kasus::kirim_sendiri),
+        )
         .route("/api/berkas/{id}", get(rute_kasus::berkas))
         .route("/api/jalan", post(jalan::mulai))
         .route("/api/jalan/{id}", get(jalan::lihat))

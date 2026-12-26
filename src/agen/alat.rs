@@ -11,8 +11,9 @@ use crate::{
     dasar::{self, PASAL_14},
     db,
     galat::Galat,
-    kasus,
-    rute::ruang::Ruang,
+    kasus::{self, Pelaku},
+    rute::{kasus::tanggal, ruang::Ruang},
+    surat::{self, Penulis, memuat_angka, memuat_janji},
 };
 use serde_json::{Value, json};
 use sqlx::PgConnection;
@@ -20,7 +21,8 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 const MAKS_KUTIPAN: usize = 120;
-const MAKS_KASUS: usize = 20;
+/// R41: cukup untuk satu panggilan, tanpa membuat satu langkah terlalu besar.
+const MAKS_KELOMPOK: usize = 6;
 const MAKS_DAFTAR: usize = 40;
 
 pub struct HasilAlat {
@@ -82,7 +84,7 @@ pub const DAFTAR: &[Alat] = &[
     },
     Alat {
         nama: "periksa_kasus",
-        keterangan: "Mesin aturan menentukan status kasus, paling banyak 20 sekaligus.",
+        keterangan: "Mesin aturan menentukan status kasus, paling banyak 6 sekaligus.",
         parameter: || objek(json!({ "kasus_ids": daftar_teks() })),
     },
     Alat {
@@ -104,8 +106,12 @@ pub const DAFTAR: &[Alat] = &[
     },
     Alat {
         nama: "susun_surat",
-        keterangan: "Susun surat untuk kasus siap atau tanpa_jawaban, narasi tanpa angka.",
-        parameter: || objek(json!({ "kasus_id": teks_skema(), "narasi": teks_skema() })),
+        keterangan: "Susun surat untuk sampai 6 kasus siap atau tanpa_jawaban sekaligus. Narasi \
+                     sopan, tanpa angka, janji, atau ancaman.",
+        parameter: || {
+            let satu = objek(json!({ "kasus_id": teks_skema(), "narasi": teks_skema() }));
+            objek(json!({ "daftar": { "type": "array", "items": satu } }))
+        },
     },
     Alat {
         nama: "kirim_surat",
@@ -133,15 +139,6 @@ fn kutip(teks: &str) -> String {
     format!("\"{isi}\"")
 }
 
-fn memuat_angka(teks: &str) -> bool {
-    teks.chars().any(char::is_numeric)
-        || teks.split(|c: char| !c.is_alphabetic()).any(|k| {
-            ["rp", "rupiah", "juta", "jt", "ribu", "rb"]
-                .iter()
-                .any(|s| k.eq_ignore_ascii_case(s))
-        })
-}
-
 /// Untuk teks AI yang dibaca penjual. Nomor pesanan ruang ini boleh ditulis.
 fn larangan(teks: &str, nomor: &HashSet<String>) -> Option<Value> {
     let sisa: Vec<&str> = teks
@@ -152,9 +149,7 @@ fn larangan(teks: &str, nomor: &HashSet<String>) -> Option<Value> {
     if memuat_angka(&sisa) {
         return Some(tanpa_angka());
     }
-    sisa.split(|c: char| !c.is_alphabetic())
-        .any(|k| k.eq_ignore_ascii_case("pasti") || k.eq_ignore_ascii_case("dijamin"))
-        .then(|| galat("memuat_janji", "Tulis ulang tanpa menjanjikan hasil."))
+    memuat_janji(&sisa).then(|| galat("memuat_janji", "Tulis ulang tanpa menjanjikan hasil."))
 }
 
 fn galat(kode: &str, saran: &str) -> Value {
@@ -220,17 +215,31 @@ pub async fn jalankan(
         },
         "cari_pesan" => pesan(tx, ruang, &a).await?,
         "cek_aturan" => aturan(&a),
-        "periksa_kasus" => match daftar_id(&a["kasus_ids"]) {
-            Some(ids) => periksa(tx, ruang, &ids).await?,
-            None => tidak_ada(),
+        "periksa_kasus" => match kelompok(&a["kasus_ids"]) {
+            Some(d) => {
+                let ids: Vec<String> = d
+                    .iter()
+                    .map(|x| x.as_str().unwrap_or("").to_string())
+                    .collect();
+                judul = sebut(tx, ruang, &judul, ids.iter().map(String::as_str)).await?;
+                periksa(tx, ruang, &ids).await?
+            }
+            None => salah(),
         },
         "tafsirkan_pesan" => tafsirkan(tx, ruang, &a).await?,
         "minta_bukti" => bukti(tx, ruang, &a).await?,
-        // Dipasang di tugas 11.
-        "susun_surat" | "kirim_surat" => galat(
-            "belum_tersedia",
-            "Lewati surat. Lanjutkan kasus lain atau panggil selesai.",
-        ),
+        "susun_surat" => match kelompok(&a["daftar"]) {
+            Some(d) => {
+                let ids = d.iter().filter_map(|x| x["kasus_id"].as_str());
+                judul = sebut(tx, ruang, &judul, ids).await?;
+                susun(tx, ruang, jalan_id, d).await?
+            }
+            None => salah(),
+        },
+        "kirim_surat" => {
+            judul = sebut(tx, ruang, &judul, a["kasus_id"].as_str().into_iter()).await?;
+            kirim(tx, ruang, &a).await?
+        }
         "selesai" => selesai(tx, ruang, jalan_id, &a).await?,
         _ => galat("alat_tidak_dikenal", "Pakai alat yang tersedia."),
     };
@@ -374,14 +383,159 @@ fn aturan(a: &Value) -> Value {
     })
 }
 
-fn daftar_id(v: &Value) -> Option<Vec<Uuid>> {
-    let daftar = v
-        .as_array()
-        .filter(|d| (1..=MAKS_KASUS).contains(&d.len()))?;
-    daftar
-        .iter()
-        .map(|x| x.as_str().and_then(|t| Uuid::parse_str(t).ok()))
-        .collect()
+fn kelompok(v: &Value) -> Option<&Vec<Value>> {
+    v.as_array()
+        .filter(|d| (1..=MAKS_KELOMPOK).contains(&d.len()))
+}
+
+/// "Memeriksa kasus" menjadi "Memeriksa SIM-1006, SIM-1007" bila kasusnya dikenal.
+async fn sebut<'a>(
+    tx: &mut PgConnection,
+    ruang: &Ruang,
+    judul: &str,
+    ids: impl Iterator<Item = &'a str>,
+) -> Result<String, Galat> {
+    let ids: Vec<Uuid> = ids.filter_map(|t| Uuid::parse_str(t).ok()).collect();
+    let nomor = db::surat::sebutan(tx, ruang.id, &ids).await?;
+    if nomor.is_empty() {
+        return Ok(judul.to_string());
+    }
+    let kerja = judul.split(' ').next().unwrap_or(judul);
+    let benda = if kerja == "Memeriksa" { "" } else { " surat" };
+    Ok(format!("{kerja}{benda} {}", deret(&nomor)))
+}
+
+fn deret(nomor: &[String]) -> String {
+    match nomor {
+        [a, b, c, lain @ ..] if !lain.is_empty() => {
+            format!("{a}, {b}, {c}, dan {} lainnya", lain.len())
+        }
+        semua => semua.join(", "),
+    }
+}
+
+async fn susun(
+    tx: &mut PgConnection,
+    ruang: &Ruang,
+    jalan_id: Uuid,
+    daftar: &[Value],
+) -> Result<Value, Galat> {
+    let (mut disusun, mut ditolak, mut rincian) = (Vec::new(), Vec::new(), Vec::new());
+    for satu in daftar {
+        let teks = satu["kasus_id"].as_str().unwrap_or("");
+        let mut gagal = |kode: &str, saran: &str| {
+            rincian.push(json!({ "kasus_id": teks, "galat": kode, "saran": saran }));
+        };
+        let Ok(id) = Uuid::parse_str(teks) else {
+            gagal("tidak_ada", "Pakai id dari hasil alat.");
+            continue;
+        };
+        let jenis = match db::kasus::satu(tx, ruang.id, id).await {
+            Ok(k) => kasus::jenis_dari(&k.jenis)?,
+            Err(Galat::TidakAda) => {
+                gagal("tidak_ada", "Pakai id dari hasil alat.");
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        // Suntingan penjual tidak ditimpa; paling-paling disegarkan mengikuti datanya.
+        let lama = db::surat::terakhir(tx, ruang.id, id).await?;
+        if lama.is_some_and(|s| s.ditulis_oleh == "penjual" && !s.terkirim) {
+            surat::segarkan(tx, ruang, id).await?;
+            gagal(
+                "sudah_disunting_penjual",
+                "Biarkan surat milik penjual ini.",
+            );
+            continue;
+        }
+        let narasi = satu["narasi"].as_str().unwrap_or("");
+        let mut hasil = surat::susun(tx, ruang, id, narasi, Penulis::Ai).await;
+        if matches!(hasil, Err(Galat::MasukanSalah)) {
+            if db::surat::pernah_ditolak(tx, ruang.id, jalan_id, teks).await? {
+                let templat = surat::templat(jenis);
+                hasil = surat::susun(tx, ruang, id, templat, Penulis::Templat).await;
+            } else {
+                ditolak.push(teks);
+            }
+        }
+        match hasil {
+            Ok(_) => disusun.push(id),
+            Err(Galat::MasukanSalah) => gagal(
+                "narasi_ditolak",
+                "Tulis ulang tanpa angka, janji hasil, atau ancaman.",
+            ),
+            Err(Galat::StatusTidakSah) => {
+                gagal("bukan_siap", "Hanya kasus siap atau tanpa_jawaban.")
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    if disusun.is_empty() {
+        let kode = rincian
+            .first()
+            .map_or(json!("tidak_ada"), |r| r["galat"].clone());
+        return Ok(
+            json!({ "galat": kode, "teks": "Belum ada surat yang disusun.",
+                      "ditolak": ditolak, "rincian": rincian }),
+        );
+    }
+    let nomor = db::surat::sebutan(tx, ruang.id, &disusun).await?;
+    Ok(json!({
+        "teks": format!("{} surat disusun: {}.", nomor.len(), deret(&nomor)),
+        "disusun": disusun.iter().map(Uuid::to_string).collect::<Vec<_>>(),
+        "ditolak": ditolak,
+        "rincian": rincian,
+    }))
+}
+
+/// Mode tanpa AI: narasi templat untuk semua kasus siap, tanpa menimpa surat yang sudah ada.
+pub(super) async fn susun_templat(tx: &mut PgConnection, ruang: &Ruang) -> Result<Value, Galat> {
+    let mut siap = Vec::new();
+    for k in db::kasus::semua(tx, ruang.id).await? {
+        if k.isi.status != "siap" {
+            continue;
+        }
+        if !surat::segarkan(tx, ruang, k.id).await? {
+            let templat = surat::templat(kasus::jenis_dari(&k.jenis)?);
+            surat::susun(tx, ruang, k.id, templat, Penulis::Templat).await?;
+        }
+        siap.push(k.id);
+    }
+    let nomor = db::surat::sebutan(tx, ruang.id, &siap).await?;
+    let teks = if nomor.is_empty() {
+        "Tidak ada surat yang perlu disusun.".into()
+    } else {
+        format!("{} surat siap ditinjau: {}.", nomor.len(), deret(&nomor))
+    };
+    Ok(json!({ "teks": teks }))
+}
+
+/// Tanpa izin penjual tidak ada yang terkirim; izinnya sendiri tidak bisa dibuat dari sini.
+async fn kirim(tx: &mut PgConnection, ruang: &Ruang, a: &Value) -> Result<Value, Galat> {
+    let Some(id) = a["kasus_id"].as_str().and_then(|t| Uuid::parse_str(t).ok()) else {
+        return Ok(tidak_ada());
+    };
+    let hasil = surat::kirim(tx, ruang, id, "platform_tiruan", ruang.hari_ini).await;
+    Ok(match hasil {
+        Ok(k) => json!({ "teks": format!(
+            "Surat dikirim ke platform tiruan. Batas tanggapan {}.",
+            tanggal(&k.batas_tanggapan.to_string())
+        ) }),
+        Err(Galat::TidakAda) => tidak_ada(),
+        Err(Galat::SudahTerkirim) => galat("sudah_terkirim", "Surat ini sudah dikirim."),
+        Err(Galat::StatusTidakSah) => galat(
+            "menunggu_persetujuan",
+            "Penjual harus menyetujui suratnya dulu.",
+        ),
+        Err(Galat::SuratBerubah) => {
+            let sebab = "datanya berubah sebelum dikirim";
+            surat::batal(tx, ruang, id, Pelaku::Sistem, sebab).await?;
+            kasus::sinkron(tx, ruang).await?;
+            json!({ "galat": "putusan_berubah", "saran": "Periksa kasusnya lagi.",
+                    "teks": "Surat tidak dikirim karena datanya berubah." })
+        }
+        Err(e) => return Err(e),
+    })
 }
 
 pub(super) fn hitungan(kasus: &[db::kasus::Kasus]) -> String {
@@ -394,32 +548,40 @@ pub(super) fn hitungan(kasus: &[db::kasus::Kasus]) -> String {
     )
 }
 
-/// Juga dipakai mode aturan untuk semua kasus sekaligus, tanpa batas 20.
+/// Juga dipakai mode aturan untuk semua kasus sekaligus, tanpa batas kelompok. Id yang rusak
+/// atau bukan milik ruang ini ditolak satu per satu.
 pub(super) async fn periksa(
     tx: &mut PgConnection,
     ruang: &Ruang,
-    ids: &[Uuid],
+    diminta: &[String],
 ) -> Result<Value, Galat> {
     let milik = db::kasus::semua(tx, ruang.id).await?;
-    if ids.iter().any(|id| milik.iter().all(|k| k.id != *id)) {
+    let (mut ids, mut ditolak) = (Vec::new(), Vec::new());
+    for t in diminta {
+        match Uuid::parse_str(t) {
+            Ok(id) if milik.iter().any(|k| k.id == id) => ids.push(id),
+            _ => ditolak.push(t),
+        }
+    }
+    if ids.is_empty() && !diminta.is_empty() {
         return Ok(tidak_ada());
     }
     kasus::sinkron(tx, ruang).await?;
-    let diminta: Vec<_> = db::kasus::semua(tx, ruang.id)
+    let diperiksa: Vec<_> = db::kasus::semua(tx, ruang.id)
         .await?
         .into_iter()
         .filter(|k| ids.contains(&k.id))
         .collect();
-    let teks = hitungan(&diminta);
-    let daftar: Vec<Value> = diminta
+    let teks = hitungan(&diperiksa);
+    let daftar: Vec<Value> = diperiksa
         .iter()
-        .take(MAKS_KASUS)
+        .take(MAKS_DAFTAR)
         .map(|k| {
             json!({ "id": k.id.to_string(), "status": k.isi.status, "nominal": k.isi.nominal,
                     "butuh": k.isi.butuh, "alasan": k.isi.alasan })
         })
         .collect();
-    Ok(json!({ "teks": teks, "kasus": daftar }))
+    Ok(json!({ "teks": teks, "kasus": daftar, "ditolak": ditolak }))
 }
 
 async fn tafsirkan(tx: &mut PgConnection, ruang: &Ruang, a: &Value) -> Result<Value, Galat> {

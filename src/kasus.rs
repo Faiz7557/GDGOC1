@@ -119,7 +119,7 @@ fn nama_jenis(jenis: Jenis) -> &'static str {
 }
 
 /// Kolom kasus yang lahir dari satu putusan mesin aturan.
-fn isi_dari(putusan: Putusan) -> Isi {
+pub(crate) fn isi_dari(putusan: Putusan) -> Isi {
     let kosong = |status: Status| Isi {
         status: status.nama().into(),
         nominal: None,
@@ -207,6 +207,10 @@ async fn terapkan(
         return Err(Galat::StatusTidakSah);
     }
     db::kasus::ubah(tx, ruang_id, kasus_id, isi).await?;
+    // Izin hanya berlaku selama kasusnya disetujui; ke mana pun selain terkirim, ia dicabut.
+    if dari == Status::Disetujui && !matches!(ke, Status::Disetujui | Status::Terkirim) {
+        db::surat::cabut(tx, ruang_id, kasus_id).await?;
+    }
     if dari != ke {
         db::kasus::catat(
             tx,

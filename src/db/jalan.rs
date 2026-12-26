@@ -15,7 +15,7 @@ pub async fn buat(
     // Jalan yang tidak sedang dipegang dianggap ditinggalkan, supaya ruang tidak terkunci.
     sqlx::query(
         "UPDATE jalan SET status = 'gagal', dikunci_sampai = NULL
-         WHERE ruang_id = $1 AND status = 'jalan'
+         WHERE ruang_id = $1 AND status = 'jalan' AND jenis <> 'kirim'
            AND (dikunci_sampai IS NULL OR dikunci_sampai < now())",
     )
     .bind(ruang_id)
@@ -32,6 +32,17 @@ pub async fn buat(
     .fetch_optional(tx)
     .await?
     .ok_or(Galat::AgenSedangJalan)
+}
+
+/// Sedang bekerja, menunggu kuota AI, atau masih harus mengirim surat yang sudah disetujui.
+pub async fn sibuk(tx: &mut PgConnection, ruang_id: Uuid) -> Result<bool, Galat> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM jalan WHERE ruang_id = $1 AND status = 'jalan'
+           AND (jenis = 'kirim' OR dikunci_sampai > now() OR tunggu_sampai > now()))",
+    )
+    .bind(ruang_id)
+    .fetch_one(tx)
+    .await?)
 }
 
 /// Ambil giliran (Skema bagian 5). Waktu kuncinya sekaligus menjadi tanda pemegang.
@@ -91,6 +102,7 @@ pub async fn lepas(
 
 #[derive(sqlx::FromRow)]
 pub struct Jalan {
+    pub jenis: String,
     pub perintah: String,
     pub mode: String,
     pub status: String,
@@ -99,7 +111,7 @@ pub struct Jalan {
 
 pub async fn satu(tx: &mut PgConnection, ruang_id: Uuid, id: Uuid) -> Result<Jalan, Galat> {
     sqlx::query_as(
-        "SELECT perintah, mode, status, rencana <> '[]' AS ada_rencana
+        "SELECT jenis, perintah, mode, status, rencana <> '[]' AS ada_rencana
          FROM jalan WHERE ruang_id = $1 AND id = $2",
     )
     .bind(ruang_id)
