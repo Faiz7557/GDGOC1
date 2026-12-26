@@ -152,6 +152,8 @@ pub struct DataPesanan {
     pub selisih: Option<Selisih>,
     pub keputusan: Vec<Keputusan>,
     pub ada_foto_timbangan: bool,
+    /// Selisih ongkirnya sudah pernah dikirimi surat.
+    pub sudah_dikirim: bool,
     pub jawaban: Jawaban,
     pub cakupan: Vec<(NaiveDate, NaiveDate)>,
 }
@@ -521,10 +523,12 @@ fn nilai(jenis: Jenis, d: &DataPesanan, hari_ini: NaiveDate, kredit: Rupiah) -> 
             let putusan = match tenggat {
                 _ if sisa <= NOL => sudah,
                 None => tahan(Some(sisa), Butuh::CekLaporan, None),
-                Some(t) if hari_ini > t && !d.jawaban.tetap_ajukan => {
-                    tahan(Some(sisa), Butuh::PilihanLewatTenggat, None)
+                Some(t) if hari_ini > t && d.jawaban.tetap_ajukan => {
+                    layak(sisa, Jalur::KeberatanPasal14, None)
                 }
-                Some(t) if hari_ini > t => layak(sisa, Jalur::KeberatanPasal14, None),
+                // R44: batas 30 hari hanya untuk surat pertama.
+                _ if d.sudah_dikirim => layak(sisa, Jalur::KlaimOngkir, None),
+                Some(t) if hari_ini > t => tahan(Some(sisa), Butuh::PilihanLewatTenggat, None),
                 Some(_) if !d.ada_foto_timbangan => {
                     tahan(Some(sisa), Butuh::FotoTimbangan, tenggat)
                 }
@@ -662,6 +666,7 @@ mod tests {
             selisih: None,
             keputusan: vec![],
             ada_foto_timbangan: false,
+            sudah_dikirim: false,
             jawaban: Jawaban::default(),
             cakupan: vec![],
         }

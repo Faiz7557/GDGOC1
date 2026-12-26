@@ -2,7 +2,10 @@
 
 use crate::{
     agen::{Otak, baca::baca_aturan},
-    aturan::{Alasan, Butuh, DataPesanan, Jalur, Jenis, JenisKeputusan, Putusan, dugaan, periksa},
+    aturan::{
+        Alasan, Butuh, DataPesanan, Jalur, Jenis, JenisKeputusan, Keputusan, Putusan, Sumber,
+        dugaan, periksa,
+    },
     db::{
         self,
         kasus::{Isi, Kasus, baris_bukti},
@@ -287,18 +290,17 @@ struct Konteks<'a> {
     data: &'a DataPesanan,
     putusan: Putusan,
     hari_ini: NaiveDate,
-    /// Tanggal kirim dan batas tanggapan kiriman terakhir.
-    kiriman: Option<(NaiveDate, NaiveDate)>,
+    kiriman: Option<&'a db::kasus::Terkirim>,
     /// Balasan dicocokkan lewat nomor pesanan; dua kasus terkirim berarti penjual yang memilih.
     balasan_jelas: bool,
 }
 
 fn balasan(k: &Konteks) -> Option<(JenisKeputusan, NaiveDate, Option<NaiveDate>)> {
     use JenisKeputusan::{KeberatanDisetujui, KeberatanDitolak, MintaBukti};
-    let (dikirim, _) = k.kiriman.filter(|_| k.balasan_jelas)?;
+    let kiriman = k.kiriman.filter(|_| k.balasan_jelas)?;
     let cocok = || {
         k.data.keputusan.iter().filter(move |p| {
-            p.tanggal >= dikirim
+            menjawab(p, kiriman)
                 && matches!(p.jenis, KeberatanDisetujui | KeberatanDitolak | MintaBukti)
         })
     };
@@ -311,11 +313,16 @@ fn balasan(k: &Konteks) -> Option<(JenisKeputusan, NaiveDate, Option<NaiveDate>)
         .then_some((satu.jenis, satu.tanggal, satu.janji_sampai))
 }
 
+fn menjawab(p: &Keputusan, kiriman: &db::kasus::Terkirim) -> bool {
+    p.tanggal >= kiriman.tanggal
+        && matches!(p.sumber, Sumber::Keputusan(id) if kiriman.sesudah.contains(&id))
+}
+
 /// Platform sudah bersuara sesudah dikirim, meski artinya belum pasti.
-fn dijawab(data: &DataPesanan, dikirim: NaiveDate) -> bool {
+fn dijawab(data: &DataPesanan, kiriman: &db::kasus::Terkirim) -> bool {
     use JenisKeputusan::*;
     data.keputusan.iter().any(|p| {
-        p.tanggal >= dikirim
+        menjawab(p, kiriman)
             && matches!(
                 p.jenis,
                 KeberatanDisetujui | KeberatanDitolak | MintaBukti | TidakJelas
@@ -368,8 +375,8 @@ fn berikut(kini: &Isi, k: &Konteks) -> Result<Option<(Isi, &'static str)>, Galat
             }
             _ => k
                 .kiriman
-                .filter(|&(dikirim, batas)| {
-                    status == Terkirim && k.hari_ini > batas && !dijawab(k.data, dikirim)
+                .filter(|kiriman| {
+                    status == Terkirim && k.hari_ini > kiriman.batas && !dijawab(k.data, kiriman)
                 })
                 .map(|_| (dengan(TanpaJawaban), "lewat batas tanggapan")),
         },
@@ -422,7 +429,7 @@ pub async fn sinkron(tx: &mut PgConnection, ruang: &Ruang) -> Result<Vec<Perubah
             data,
             putusan: h.putusan,
             hari_ini: ruang.hari_ini,
-            kiriman: kiriman.get(id).copied(),
+            kiriman: kiriman.get(id),
             balasan_jelas: pesanan_id.is_some_and(|p| terkirim.get(&p) == Some(&1)),
         };
         let mut isi = awal.clone();

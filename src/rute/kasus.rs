@@ -364,8 +364,9 @@ pub async fn setujui(
         drop(tx);
         return Err(sesudah_ditolak(&k, &ruang, id, e).await?);
     }
-    let perintah = "Kirim surat yang sudah disetujui penjual.";
-    let jalan = db::jalan::buat(&mut tx, ruang.id, JenisJalan::Kirim.nama(), perintah).await?;
+    // Jalan kirim tidak memanggil AI; perintahnya mengikat jalan ke kasusnya.
+    let jenis = JenisJalan::Kirim.nama();
+    let jalan = db::jalan::buat(&mut tx, ruang.id, jenis, &id.to_string()).await?;
     tx.commit().await?;
     Ok(Json(json!({ "jalan_id": jalan.to_string() })))
 }

@@ -13,16 +13,19 @@ use crate::{
     galat::Galat,
     kasus::{self, Pelaku},
     rute::{kasus::tanggal, ruang::Ruang},
-    surat::{self, Penulis, memuat_angka, memuat_janji},
+    surat::{self, Cela, Penulis},
 };
 use serde_json::{Value, json};
-use sqlx::PgConnection;
+use sqlx::{Connection, PgConnection};
 use std::collections::HashSet;
 use uuid::Uuid;
 
 const MAKS_KUTIPAN: usize = 120;
 /// R41: cukup untuk satu panggilan, tanpa membuat satu langkah terlalu besar.
 const MAKS_KELOMPOK: usize = 6;
+
+/// Surat templat per langkah di mode tanpa AI.
+pub(super) const MAKS_SURAT: usize = 50;
 const MAKS_DAFTAR: usize = 40;
 
 pub struct HasilAlat {
@@ -107,7 +110,7 @@ pub const DAFTAR: &[Alat] = &[
     Alat {
         nama: "susun_surat",
         keterangan: "Susun surat untuk sampai 6 kasus siap atau tanpa_jawaban sekaligus. Narasi \
-                     sopan, tanpa angka, janji, atau ancaman.",
+                     sopan, huruf biasa, tanpa angka, janji, atau ancaman.",
         parameter: || {
             let satu = objek(json!({ "kasus_id": teks_skema(), "narasi": teks_skema() }));
             objek(json!({ "daftar": { "type": "array", "items": satu } }))
@@ -141,15 +144,24 @@ fn kutip(teks: &str) -> String {
 
 /// Untuk teks AI yang dibaca penjual. Nomor pesanan ruang ini boleh ditulis.
 fn larangan(teks: &str, nomor: &HashSet<String>) -> Option<Value> {
-    let sisa: Vec<&str> = teks
-        .split(|c: char| !(c.is_alphanumeric() || c == '-'))
-        .filter(|t| !nomor.contains(t.trim_matches('-')))
+    let huruf = |c: char| c.is_alphanumeric() || c == '-';
+    let sisa: String = teks
+        .split_inclusive(|c| !huruf(c))
+        .map(|p| {
+            let inti = p.trim_end_matches(|c| !huruf(c)).trim_matches('-');
+            if nomor.contains(inti) {
+                p.replacen(inti, "", 1)
+            } else {
+                p.to_string()
+            }
+        })
         .collect();
-    let sisa = sisa.join(" ");
-    if memuat_angka(&sisa) {
-        return Some(tanpa_angka());
-    }
-    memuat_janji(&sisa).then(|| galat("memuat_janji", "Tulis ulang tanpa menjanjikan hasil."))
+    Some(match surat::saring(&sisa)? {
+        Cela::Angka => tanpa_angka(),
+        Cela::Karakter => galat("karakter_asing", "Pakai huruf dan tanda baca biasa."),
+        Cela::Janji => galat("memuat_janji", "Tulis ulang tanpa menjanjikan hasil."),
+        Cela::Ancaman => galat("memuat_ancaman", "Tulis ulang tanpa ancaman."),
+    })
 }
 
 fn galat(kode: &str, saran: &str) -> Value {
@@ -487,17 +499,17 @@ async fn susun(
             continue;
         }
         let narasi = satu["narasi"].as_str().unwrap_or("");
-        let mut hasil = surat::susun(tx, ruang, id, narasi, Penulis::Ai).await;
+        let mut hasil = susun_satu(tx, ruang, id, narasi, Penulis::Ai).await;
         if matches!(hasil, Err(Galat::MasukanSalah)) {
             if db::surat::pernah_ditolak(tx, ruang.id, jalan_id, teks).await? {
                 let templat = surat::templat(jenis);
-                hasil = surat::susun(tx, ruang, id, templat, Penulis::Templat).await;
+                hasil = susun_satu(tx, ruang, id, templat, Penulis::Templat).await;
             } else {
                 ditolak.push(teks);
             }
         }
         match hasil {
-            Ok(_) => disusun.push(id),
+            Ok(()) => disusun.push(id),
             Err(Galat::MasukanSalah) => gagal(
                 "narasi_ditolak",
                 "Tulis ulang tanpa angka, janji hasil, atau ancaman.",
@@ -526,20 +538,37 @@ async fn susun(
     }))
 }
 
-/// Mode tanpa AI: narasi templat untuk semua kasus siap, tanpa menimpa surat yang sudah ada.
-pub(super) async fn susun_templat(tx: &mut PgConnection, ruang: &Ruang) -> Result<Value, Galat> {
-    let mut siap = Vec::new();
-    for k in db::kasus::semua(tx, ruang.id).await? {
-        if k.isi.status != "siap" {
-            continue;
+/// Kasus yang gagal tidak boleh meninggalkan perubahan status; kasus lain tetap jalan.
+async fn susun_satu(
+    tx: &mut PgConnection,
+    ruang: &Ruang,
+    id: Uuid,
+    narasi: &str,
+    penulis: Penulis,
+) -> Result<(), Galat> {
+    let mut titik = tx.begin().await?;
+    surat::susun(&mut titik, ruang, id, narasi, penulis).await?;
+    titik.commit().await?;
+    Ok(())
+}
+
+/// Mode tanpa AI: narasi templat untuk kasus siap, tanpa menimpa surat yang sudah ada.
+pub(super) async fn susun_templat(
+    tx: &mut PgConnection,
+    ruang: &Ruang,
+    lewati: usize,
+) -> Result<Value, Galat> {
+    // Sekali untuk semua; per kasus terlalu lama di ruang besar.
+    kasus::sinkron(tx, ruang).await?;
+    let semua = db::kasus::semua(tx, ruang.id).await?;
+    let siap = semua.iter().filter(|k| k.isi.status == "siap");
+    let mut tersusun = Vec::new();
+    for k in siap.skip(lewati).take(MAKS_SURAT) {
+        if surat::siapkan_templat(tx, ruang, k).await? {
+            tersusun.push(k.id);
         }
-        if !surat::segarkan(tx, ruang, k.id).await? {
-            let templat = surat::templat(kasus::jenis_dari(&k.jenis)?);
-            surat::susun(tx, ruang, k.id, templat, Penulis::Templat).await?;
-        }
-        siap.push(k.id);
     }
-    let nomor = db::surat::sebutan(tx, ruang.id, &siap).await?;
+    let nomor = db::surat::sebutan(tx, ruang.id, &tersusun).await?;
     let teks = if nomor.is_empty() {
         "Tidak ada surat yang perlu disusun.".into()
     } else {
@@ -569,8 +598,10 @@ async fn kirim(tx: &mut PgConnection, ruang: &Ruang, a: &Value) -> Result<Value,
             let sebab = "datanya berubah sebelum dikirim";
             surat::batal(tx, ruang, id, Pelaku::Sistem, sebab).await?;
             kasus::sinkron(tx, ruang).await?;
+            surat::segarkan(tx, ruang, id).await?;
             json!({ "galat": "putusan_berubah", "saran": "Periksa kasusnya lagi.",
-                    "teks": "Surat tidak dikirim karena datanya berubah." })
+                    "teks": "Surat tidak dikirim karena datanya berubah sejak disetujui. \
+                             Tinjau lagi, lalu setujui." })
         }
         Err(e) => return Err(e),
     })
@@ -696,7 +727,9 @@ async fn tafsirkan(tx: &mut PgConnection, ruang: &Ruang, a: &Value) -> Result<Va
     let baru = [(lama.dokumen_id, lama.tanggal, entri)];
     db::kasus::simpan_keputusan(tx, ruang.id, &baru, &[lama.dokumen_id], "ai").await?;
     kasus::sinkron(tx, ruang).await?;
-    let alasan = a["alasan"].as_str().filter(|t| !memuat_angka(t));
+    let alasan = a["alasan"]
+        .as_str()
+        .filter(|t| surat::saring(t) != Some(Cela::Angka));
     Ok(json!({
         "teks": format!("Pesan tentang {} sudah dicatat.", lama.nomor_pesanan),
         "arti": a["jenis"],

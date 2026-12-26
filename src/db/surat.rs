@@ -18,6 +18,8 @@ pub struct Surat {
     pub sidik: Vec<u8>,
     pub ditulis_oleh: String,
     pub terkirim: bool,
+    /// Tanggal WIB versi ini disusun.
+    pub disusun: NaiveDate,
 }
 
 pub async fn terakhir(
@@ -26,7 +28,8 @@ pub async fn terakhir(
     kasus_id: Uuid,
 ) -> Result<Option<Surat>, Galat> {
     Ok(sqlx::query_as(
-        "SELECT id, versi, jenis, narasi, isi, nominal, sidik, ditulis_oleh, EXISTS
+        "SELECT id, versi, jenis, narasi, isi, nominal, sidik, ditulis_oleh,
+           (s.dibuat AT TIME ZONE 'Asia/Jakarta')::date AS disusun, EXISTS
            (SELECT 1 FROM kiriman k WHERE k.ruang_id = $1 AND k.surat_id = s.id) AS terkirim
          FROM surat s WHERE s.ruang_id = $1 AND s.kasus_id = $2 ORDER BY s.versi DESC LIMIT 1",
     )
@@ -71,14 +74,14 @@ pub async fn izinkan(tx: &mut PgConnection, ruang_id: Uuid, s: &Surat) -> Result
     Ok(())
 }
 
-/// Surat berizin yang belum terkirim: (izin, surat, nominal).
+/// Surat berizin yang belum terkirim: (izin, surat).
 pub async fn berizin(
     tx: &mut PgConnection,
     ruang_id: Uuid,
     kasus_id: Uuid,
-) -> Result<Option<(Uuid, Uuid, i64)>, Galat> {
+) -> Result<Option<(Uuid, Uuid)>, Galat> {
     Ok(sqlx::query_as(
-        "SELECT p.id, s.id, s.nominal FROM surat s
+        "SELECT p.id, s.id FROM surat s
          JOIN persetujuan p ON p.ruang_id = $1 AND p.surat_id = s.id AND p.sidik = s.sidik
          WHERE s.ruang_id = $1 AND s.kasus_id = $2 AND NOT EXISTS
            (SELECT 1 FROM kiriman k WHERE k.ruang_id = $1 AND k.surat_id = s.id)
@@ -104,9 +107,10 @@ pub async fn cabut(tx: &mut PgConnection, ruang_id: Uuid, kasus_id: Uuid) -> Res
     .await?;
     sqlx::query(
         "UPDATE jalan SET status = 'selesai', dikunci_sampai = NULL
-         WHERE ruang_id = $1 AND jenis = 'kirim' AND status = 'jalan'",
+         WHERE ruang_id = $1 AND jenis = 'kirim' AND status = 'jalan' AND perintah = $2::text",
     )
     .bind(ruang_id)
+    .bind(kasus_id)
     .execute(tx)
     .await?;
     Ok(())

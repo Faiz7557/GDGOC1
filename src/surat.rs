@@ -89,30 +89,31 @@ pub fn templat(jenis: Jenis) -> &'static str {
 
 fn kata(teks: &str) -> impl Iterator<Item = String> {
     teks.split(|c: char| !c.is_alphabetic())
+        .filter(|k| !k.is_empty())
         .map(str::to_lowercase)
 }
 
-/// Angka hanya boleh datang dari database, juga yang ditulis dengan kata.
-pub(crate) fn memuat_angka(teks: &str) -> bool {
-    const BILANGAN: [&str; 22] = [
-        "rp", "idr", "rupiah", "jt", "rb", "belas", "sebelas", "puluh", "sepuluh", "puluhan",
-        "ratus", "seratus", "ratusan", "ribu", "seribu", "ribuan", "juta", "sejuta", "jutaan",
-        "miliar", "milyar", "triliun",
+/// Kenapa teks dari AI atau penjual ditolak.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub(crate) enum Cela {
+    Angka,
+    Karakter,
+    Janji,
+    Ancaman,
+}
+
+// ponytail: daftar akar kata, bukan pemahaman kalimat; ditolak bila ragu ("memastikan" juga).
+// Penjual melihat seluruh isi sebelum menyetujui.
+pub(crate) fn saring(teks: &str) -> Option<Cela> {
+    // Angka hanya boleh datang dari database, juga yang ditulis dengan kata.
+    const BILANGAN: [&str; 9] = [
+        "juta", "ribu", "ratus", "puluh", "belas", "miliar", "milyar", "triliun", "rupiah",
     ];
-    teks.chars().any(char::is_numeric) || kata(teks).any(|k| BILANGAN.contains(&k.as_str()))
-}
-
-pub(crate) fn memuat_janji(teks: &str) -> bool {
-    kata(teks).any(|k| ["pasti", "pastinya", "dijamin", "jamin", "terjamin"].contains(&k.as_str()))
-}
-
-// ponytail: daftar akar kata, bukan pemahaman kalimat. Penjual melihat seluruh isi sebelum
-// menyetujui.
-fn memuat_ancaman(teks: &str) -> bool {
-    const AKAR: [&str; 9] = [
+    const ANCAMAN: [&str; 10] = [
         "polisi",
         "somasi",
         "gugat",
+        "untut",
         "pengadilan",
         "pidana",
         "penjara",
@@ -120,21 +121,60 @@ fn memuat_ancaman(teks: &str) -> bool {
         "viral",
         "ancam",
     ];
-    kata(teks).any(|k| AKAR.iter().any(|a| k.contains(a)))
+    let kata: Vec<String> = kata(teks).collect();
+    let memuat = |akar: &[&str]| kata.iter().any(|k| akar.iter().any(|a| k.contains(a)));
+    let diadukan = kata
+        .windows(2)
+        .any(|w| (w[0].ends_with("lapor") || w[0].ends_with("laporkan")) && w[1].starts_with("ke"));
+    // Daftar putih, supaya huruf kembaran dan karakter tak terlihat tidak bisa menyelinap.
+    let asing =
+        |c: char| !(c.is_ascii_alphabetic() || c.is_whitespace() || ".,;:?!()'\"/-".contains(c));
+    if teks.chars().any(char::is_numeric)
+        || memuat(&BILANGAN)
+        || kata
+            .iter()
+            .any(|k| ["rp", "idr", "jt", "rb"].contains(&k.as_str()))
+    {
+        Some(Cela::Angka)
+    } else if teks.chars().any(asing) {
+        Some(Cela::Karakter)
+    } else if memuat(&["pasti", "jamin"]) {
+        Some(Cela::Janji)
+    } else if diadukan || memuat(&ANCAMAN) {
+        Some(Cela::Ancaman)
+    } else {
+        None
+    }
 }
 
 /// Nomor pesanan kasus ini sendiri boleh disebut; angka lain, termasuk nomor lain, tidak.
 fn narasi_boleh(teks: &str, nomor: Option<&str>) -> bool {
-    let sisa: Vec<&str> = teks
-        .split(|c: char| !(c.is_alphanumeric() || c == '-'))
-        .filter(|t| Some(t.trim_matches('-')) != nomor)
+    let sisa = nomor.map_or_else(|| teks.to_string(), |n| teks.replace(n, " "));
+    !teks.is_empty() && teks.chars().count() <= MAKS_NARASI && saring(&sisa).is_none()
+}
+
+/// Teks dari berkas atau pesan dijadikan satu baris, supaya tidak bisa menyaru bagian surat.
+fn rapikan(teks: &str) -> String {
+    let tak_terlihat = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}'
+                | '\u{e0000}'..='\u{e007f}')
+    };
+    let kata: Vec<String> = teks
+        .split_whitespace()
+        .map(|k| k.chars().filter(|&c| !tak_terlihat(c)).collect())
         .collect();
-    let sisa = sisa.join(" ");
-    !teks.is_empty()
-        && teks.chars().count() <= MAKS_NARASI
-        && !memuat_angka(&sisa)
-        && !memuat_janji(&sisa)
-        && !memuat_ancaman(&sisa)
+    kata.join(" ")
+}
+
+fn kutipan(teks: &str) -> String {
+    let mut t = rapikan(teks).replace('"', "'");
+    if let Some((batas, _)) = t.char_indices().nth(300) {
+        t.truncate(batas);
+        t.push('\u{2026}');
+    }
+    t
 }
 
 /// SHA-256 atas tiap bagian yang diawali panjangnya, supaya batas antarbagian tidak bisa digeser.
@@ -163,22 +203,37 @@ async fn terkunci(tx: &mut PgConnection, ruang: &Ruang) -> Result<Ruang, Galat> 
     Ok(Ruang { hari_ini, ..*ruang })
 }
 
+struct Kini {
+    isi: Isi,
+    belum_masuk: bool,
+    laporan_sampai: Option<NaiveDate>,
+    /// Sebagian uangnya sudah kembali; yang diminta hanya sisanya.
+    sebagian: bool,
+}
+
 /// Putusan mesin aturan saat ini atas satu kasus, dan data yang dipakainya.
-async fn putusan(
-    tx: &mut PgConnection,
-    ruang: &Ruang,
-    k: &Kasus,
-) -> Result<(Isi, bool, Option<NaiveDate>), Galat> {
+async fn putusan(tx: &mut PgConnection, ruang: &Ruang, k: &Kasus) -> Result<Kini, Galat> {
     let semua = db::kasus::semua(tx, ruang.id).await?;
     let (pesanan, toko) = db::kasus::muat(tx, ruang.id, k.pesanan_id, &semua).await?;
     let data = k.pesanan_id.and_then(|p| pesanan.get(&p)).unwrap_or(&toko);
-    let h = crate::aturan::periksa(kasus::jenis_dari(&k.jenis)?, data, ruang.hari_ini);
-    let laporan_sampai = data.cakupan.iter().map(|c| c.1).max();
-    Ok((
-        kasus::isi_dari(h.putusan),
-        data.jawaban.belum_masuk,
-        laporan_sampai,
-    ))
+    let jenis = kasus::jenis_dari(&k.jenis)?;
+    let nilai = |d| kasus::isi_dari(crate::aturan::periksa(jenis, d, ruang.hari_ini).putusan);
+    let isi = nilai(data);
+
+    let mut tanpa_kredit = data.clone();
+    tanpa_kredit.penyesuaian.retain(|a| a.jumlah.0 < 0);
+    tanpa_kredit.komponen.retain(|a| {
+        let kredit = ["Kompensasi", "PPh 22"]
+            .iter()
+            .any(|n| a.nama.eq_ignore_ascii_case(n));
+        a.jumlah.0 < 0 || !kredit
+    });
+    Ok(Kini {
+        sebagian: nilai(&tanpa_kredit).nominal > isi.nominal,
+        belum_masuk: data.jawaban.belum_masuk,
+        laporan_sampai: data.cakupan.iter().map(|c| c.1).max(),
+        isi,
+    })
 }
 
 /// Isi surat dari data saat ini. Hanya narasi yang datang dari luar.
@@ -188,8 +243,10 @@ async fn rakit(
     k: &Kasus,
     narasi: &str,
 ) -> Result<(String, String, Rupiah), Galat> {
-    let (kini, belum_masuk, sampai) = putusan(tx, ruang, k).await?;
-    let (Some(nominal), Some(jalur), "siap") = (kini.nominal, kini.jalur, kini.status.as_str())
+    let kini = putusan(tx, ruang, k).await?;
+    let (belum_masuk, sampai) = (kini.belum_masuk, kini.laporan_sampai);
+    let baru = kini.isi;
+    let (Some(nominal), Some(jalur), "siap") = (baru.nominal, baru.jalur, baru.status.as_str())
     else {
         return Err(Galat::StatusTidakSah);
     };
@@ -223,19 +280,28 @@ async fn rakit(
     isi += &format!("\n{narasi}\n\nDiminta kembali: {nominal}\n");
 
     let kosong = vec![];
-    let bukti = rincian["bukti"].as_array().unwrap_or(&kosong);
-    let (laporan, lain): (Vec<&Value>, Vec<&Value>) =
-        bukti.iter().partition(|b| b["jenis"] == "laporan");
+    // Pesan yang dikutip hanya persetujuan yang mendasari tagihannya.
+    let bukti = rincian["bukti"]
+        .as_array()
+        .unwrap_or(&kosong)
+        .iter()
+        .filter(|b| {
+            b["jenis"] != "pesan"
+                || b["arti"]
+                    .as_str()
+                    .is_some_and(|a| a.ends_with("_disetujui"))
+        });
+    let (laporan, lain): (Vec<&Value>, Vec<&Value>) = bukti.partition(|b| b["jenis"] == "laporan");
     if !laporan.is_empty() {
         isi += "\nRincian dari laporan:\n";
     }
     for b in laporan {
         isi += &format!(
             "- {}, sheet {}, baris {}: {} {}\n",
-            teks(&b["laporan"]),
-            teks(&b["sheet"]),
+            rapikan(&teks(&b["laporan"])),
+            rapikan(&teks(&b["sheet"])),
             b["baris"],
-            teks(&b["kolom"]),
+            rapikan(&teks(&b["kolom"])),
             Rupiah(b["rupiah"].as_i64().unwrap_or(0)),
         );
     }
@@ -247,7 +313,7 @@ async fn rakit(
             isi += &format!(
                 "- Pesan platform tanggal {}: \"{}\"\n",
                 tgl(&b["tanggal"]),
-                teks(&b["kutipan"])
+                kutipan(&teks(&b["kutipan"]))
             );
         } else if b["foto"] == "foto_timbangan" {
             isi += "- Foto paket di atas timbangan\n";
@@ -257,10 +323,15 @@ async fn rakit(
     }
 
     // R31: "belum masuk" hanya boleh dikatakan dengan dasarnya.
-    let apa = if jalur == "tagih_janji" {
-        "dana ini belum masuk"
+    let belum = if jalur == "tagih_janji" {
+        "belum masuk"
     } else {
-        "potongan ini belum dikembalikan"
+        "belum dikembalikan"
+    };
+    let apa = match (kini.sebagian, jalur.as_str()) {
+        (true, _) => format!("sisa {nominal} {belum}"),
+        (false, "tagih_janji") => format!("dana ini {belum}"),
+        (false, _) => format!("potongan ini {belum}"),
     };
     if belum_masuk && jenis == Jenis::KlaimBelumCair {
         isi += &format!("\nMenurut keterangan penjual, {apa}.\n");
@@ -329,6 +400,7 @@ async fn tulis(
         nominal,
         ditulis_oleh: oleh.into(),
         terkirim: false,
+        disusun: ruang.hari_ini,
     };
     let id = db::surat::simpan(tx, ruang.id, k.id, &s).await?;
     Ok(Surat { id, ..s })
@@ -342,11 +414,10 @@ pub async fn susun(
     penulis: Penulis,
 ) -> Result<Surat, Galat> {
     let ruang = &terkunci(tx, ruang).await?;
-    let narasi: String = narasi
-        .chars()
-        .filter(|&c| c == '\n' || !c.is_control())
-        .collect();
-    let narasi = narasi.trim();
+    // Satu paragraf: baris baru dari luar tidak boleh menyaru bagian surat.
+    let narasi = narasi.split_whitespace().collect::<Vec<_>>().join(" ");
+    let narasi: String = narasi.chars().filter(|c| !c.is_control()).collect();
+    let narasi = narasi.as_str();
     db::kasus::satu(tx, ruang.id, kasus_id).await?;
     let nomor = db::surat::sebutan(tx, ruang.id, &[kasus_id]).await?;
     if !narasi_boleh(narasi, nomor.first().map(String::as_str)) {
@@ -390,6 +461,27 @@ pub async fn segarkan(tx: &mut PgConnection, ruang: &Ruang, kasus_id: Uuid) -> R
         }
     }
     Ok(true)
+}
+
+/// Narasi templat untuk kasus `siap` yang sudah disinkronkan; surat yang ada cukup disegarkan.
+/// `false` bila suratnya tidak bisa disusun.
+pub async fn siapkan_templat(
+    tx: &mut PgConnection,
+    ruang: &Ruang,
+    k: &Kasus,
+) -> Result<bool, Galat> {
+    let (narasi, oleh) = match db::surat::terakhir(tx, ruang.id, k.id).await? {
+        Some(s) => (s.narasi, s.ditulis_oleh),
+        None => {
+            let narasi = templat(kasus::jenis_dari(&k.jenis)?);
+            (narasi.into(), Penulis::Templat.nama().into())
+        }
+    };
+    match tulis(tx, ruang, k, &narasi, &oleh).await {
+        Ok(_) => Ok(true),
+        Err(Galat::StatusTidakSah) => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 /// Satu-satunya jalan lahirnya izin. Galat berarti transaksinya harus dibatalkan.
@@ -442,12 +534,28 @@ pub async fn kirim(
     if k.isi.status != "disetujui" || cara_kirim != cara(ruang.mode) {
         return Err(Galat::StatusTidakSah);
     }
-    let (izin, surat_id, nominal) = db::surat::berizin(tx, ruang.id, kasus_id)
+    let (izin, surat_id) = db::surat::berizin(tx, ruang.id, kasus_id)
         .await?
         .ok_or(Galat::StatusTidakSah)?;
-    let kini = putusan(tx, ruang, &k).await?.0;
-    if kini.status != "siap" || kini.nominal != Some(nominal) || kini.jalur != k.isi.jalur {
+    let s = db::surat::terakhir(tx, ruang.id, kasus_id)
+        .await?
+        .filter(|s| s.id == surat_id)
+        .ok_or(Galat::SuratBerubah)?;
+    // Dirakit ulang: yang dikirim harus persis yang disetujui.
+    let sama = match rakit(tx, ruang, &k, &s.narasi).await {
+        Ok((_, isi, nominal)) => berlaku(&s, ruang, kasus_id, &isi, nominal),
+        Err(Galat::StatusTidakSah) => false,
+        Err(e) => return Err(e),
+    };
+    if !sama {
         return Err(Galat::SuratBerubah);
+    }
+    // Penjual tidak bisa mengirim surat sebelum surat itu ada, atau sebelum kiriman sebelumnya.
+    let paling_awal = db::surat::dikirim_pada(tx, ruang.id, kasus_id)
+        .await?
+        .map_or(s.disusun, |t| t.max(s.disusun));
+    if cara_kirim == "sendiri" && tanggal_kirim < paling_awal {
+        return Err(Galat::MasukanSalah);
     }
     let kiriman = Kiriman {
         tanggal: tanggal_kirim,
@@ -492,5 +600,24 @@ pub async fn batal(
         "disetujui" => kasus::pindah(tx, ruang, kasus_id, Status::Siap, pelaku, sebab).await,
         "terkirim" => Err(Galat::SudahTerkirim),
         _ => Err(Galat::StatusTidakSah),
+    }
+}
+
+#[cfg(test)]
+mod uji {
+    use super::*;
+    use Jenis::*;
+
+    #[test]
+    fn kelima_templat_lolos_saringan() {
+        for jenis in [
+            BandingMenang,
+            PesananGagal,
+            KlaimBelumCair,
+            PphAgustus,
+            SelisihOngkir,
+        ] {
+            assert!(narasi_boleh(templat(jenis), None), "{jenis:?}");
+        }
     }
 }

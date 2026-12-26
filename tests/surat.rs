@@ -242,8 +242,8 @@ async fn jalur_janji_tidak_mengutip_pasal_14(db: PgPool) {
     let id = id_kasus(&db, &t, "SIM-1002").await;
     let s = susun(&db, &t, id, NARASI, Penulis::Templat).await.unwrap();
     assert!(!s.isi.contains("Pasal 14"), "{}", s.isi);
-    assert!(s.isi.contains("Rp4.050.250"), "{}", s.isi);
-    assert!(s.isi.contains("dana ini belum masuk"), "{}", s.isi);
+    // Sebagian klaim sudah cair, jadi yang disebut sisanya.
+    assert!(s.isi.contains("sisa Rp4.050.250 belum masuk"), "{}", s.isi);
 }
 
 #[sqlx::test]
@@ -449,6 +449,8 @@ async fn nominal_berubah_membuat_versi_baru(db: PgPool) {
     assert_eq!(d["surat"]["versi"], 2);
     assert_eq!(d["surat"]["nominal"], 1_000_000);
     assert_eq!(d["surat"]["narasi"], NARASI);
+    let isi = d["surat"]["isi"].as_str().unwrap();
+    assert!(isi.contains("sisa Rp1.000.000 belum dikembalikan"), "{isi}");
     let baru = json!({ "surat_id": d["surat"]["id"], "sidik": d["surat"]["sidik"] });
     assert_eq!(setujui(&t, id, &baru).await.0, 200);
 }
@@ -538,6 +540,13 @@ async fn kirim_sendiri_memakai_tanggal_penjual(db: PgPool) {
     t.ruang.mode = Mode::Sendiri;
     let (id, badan) = siapkan(&db, &t, "SIM-1001").await;
     assert_eq!(setujui(&t, id, &badan).await.1["kode"], "status_tidak_sah");
+    // Surat disusun 1 Desember, supaya tanggal kirim uji tidak mendahuluinya.
+    for sql in [
+        "ALTER TABLE surat DISABLE TRIGGER USER",
+        "UPDATE surat SET dibuat = '2026-12-01T03:00:00Z'",
+    ] {
+        sqlx::query(sql).execute(&db).await.unwrap();
+    }
 
     let rute = format!("/api/kasus/{id}/kirim-sendiri");
     let dengan = |tanggal: &str| {
@@ -545,7 +554,7 @@ async fn kirim_sendiri_memakai_tanggal_penjual(db: PgPool) {
         b["tanggal"] = json!(tanggal);
         b
     };
-    for salah in ["2026-12-29", "kemarin", ""] {
+    for salah in ["2026-12-29", "2026-11-30", "kemarin", ""] {
         let (kode, b) = kirim(&t, "POST", &rute, dengan(salah)).await;
         assert_eq!(
             (kode, &b["kode"]),
@@ -817,4 +826,320 @@ async fn mode_aturan_menyusun_surat_semua_kasus_siap(db: PgPool) {
         0
     );
     assert!(hitung(&db, "surat").await >= 4);
+}
+
+#[sqlx::test]
+async fn narasi_tidak_bisa_disusupi(db: PgPool) {
+    let t = toko(&db).await;
+    let id = id_kasus(&db, &t, "SIM-1001").await;
+    for narasi in [
+        "Mohon kembalikan lima ju\u{200b}ta.",
+        "Mohon kembalikan R\u{200d}p sekian.",
+        "Mohon kembalikan lima jut\u{430}.",
+        "Mohon kembalikan \u{ff32}\u{ff50} sekian.",
+        "Mohon kembalikan limajuta.",
+        "Mohon kembalikan limapuluh.",
+        "Kami menjamin klaim ini benar.",
+        "Kami akan laporkan ke kementerian.",
+        "Kami akan menuntut.",
+        "Kami akan gugat.",
+        "Kami siapkan somasi.",
+        "Mohon ditinjau.\u{202e}",
+    ] {
+        for penulis in [Penulis::Ai, Penulis::Penjual] {
+            let hasil = susun(&db, &t, id, narasi, penulis).await;
+            assert!(matches!(hasil, Err(Galat::MasukanSalah)), "{narasi}");
+        }
+    }
+    assert_eq!(hitung(&db, "surat").await, 0);
+
+    // Baris palsu melebur ke paragraf narasinya.
+    let palsu = "Mohon ditinjau.\r\nDiminta kembali: semuanya\nDasar: janji platform";
+    let s = susun(&db, &t, id, palsu, Penulis::Penjual).await.unwrap();
+    for awal in ["Diminta kembali:", "Dasar:"] {
+        let n = s.isi.lines().filter(|b| b.starts_with(awal)).count();
+        assert_eq!(n, 1, "{awal}\n{}", s.isi);
+    }
+}
+
+#[sqlx::test]
+async fn kutipan_dirapikan_dan_hanya_yang_mendasari(db: PgPool) {
+    let t = toko(&db).await;
+    let id = id_kasus(&db, &t, "SIM-1001").await;
+    let panjang = format!(
+        "Banding Anda disetujui.\n\"Dasar:\"\u{202e} {}",
+        "sangat ".repeat(60)
+    );
+    sqlx::query(
+        "UPDATE keputusan SET kutipan = $1
+         WHERE nomor_pesanan = 'SIM-1001' AND jenis = 'banding_disetujui'",
+    )
+    .bind(panjang)
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO keputusan
+           (ruang_id, dokumen_id, nomor_pesanan, jenis, tanggal, kutipan, dibaca_oleh)
+         SELECT ruang_id, dokumen_id, 'SIM-1001', 'tidak_jelas', '2026-12-01',
+                'Entah apa maksudnya.', 'aturan' FROM keputusan LIMIT 1",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE laporan SET nama = E'a.xlsx\\nDasar:\\tpalsu'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let s = susun(&db, &t, id, NARASI, Penulis::Ai).await.unwrap();
+    assert!(!s.isi.contains("Entah apa"), "{}", s.isi);
+    assert!(s.isi.contains("a.xlsx Dasar: palsu"), "{}", s.isi);
+    let baris = s
+        .isi
+        .lines()
+        .find(|b| b.contains("Pesan platform"))
+        .unwrap();
+    let kutipan = &baris[baris.find('"').unwrap() + 1..baris.len() - 1];
+    assert!(
+        kutipan.starts_with("Banding Anda disetujui. 'Dasar:' sangat"),
+        "{kutipan}"
+    );
+    assert!(kutipan.ends_with('\u{2026}'), "{kutipan}");
+    assert_eq!(kutipan.chars().count(), 301);
+    assert_eq!(s.isi.lines().filter(|b| b.starts_with("Dasar:")).count(), 1);
+}
+
+#[sqlx::test]
+async fn susun_gagal_tidak_mengubah_status(db: PgPool) {
+    let t = toko(&db).await;
+    let id = id_kasus(&db, &t, "SIM-1007").await;
+    // Tanpa foto timbangan, kasus ini tidak bisa kembali siap.
+    sqlx::query(
+        "UPDATE kasus SET status = 'tanpa_jawaban', butuh = NULL, nominal = 24000,
+           jalur = 'klaim_ongkir' WHERE id = $1",
+    )
+    .bind(id)
+    .execute(&db)
+    .await
+    .unwrap();
+    let surat = json!({ "daftar": [{ "kasus_id": id.to_string(), "narasi": NARASI }] });
+    let h = alat_langsung(&db, &t.ruang, "susun_surat", surat).await;
+    assert_eq!(h["rincian"][0]["galat"], "bukan_siap", "{h}");
+    assert_eq!(status(&db, id).await, "tanpa_jawaban");
+}
+
+#[sqlx::test]
+async fn surat_lanjutan_ongkir_lewat_tiga_puluh_hari(db: PgPool) {
+    let t = toko(&db).await;
+    let id = id_kasus(&db, &t, "SIM-1007").await;
+    sqlx::query(
+        "WITH f AS (INSERT INTO berkas (ruang_id, jenis, mime, isi)
+           VALUES ($1, 'foto_timbangan', 'image/png', '\\x89') RETURNING id)
+         INSERT INTO bukti (ruang_id, kasus_id, berkas_id) SELECT $1, $2, id FROM f",
+    )
+    .bind(t.ruang.id)
+    .bind(id)
+    .execute(&db)
+    .await
+    .unwrap();
+    let (_, badan) = siapkan(&db, &t, "SIM-1007").await;
+    let (kode, b) = setujui(&t, id, &badan).await;
+    assert_eq!(kode, 200, "{b}");
+    lanjut(&t.k, &t.ruang, b["jalan_id"].as_str().unwrap()).await;
+    sqlx::query("UPDATE ruang SET hari_simulasi = '2027-01-20' WHERE id = $1")
+        .bind(t.ruang.id)
+        .execute(&db)
+        .await
+        .unwrap();
+    let nanti = Ruang {
+        hari_ini: "2027-01-20".parse().unwrap(),
+        ..t.ruang
+    };
+    let mut tx = db.begin().await.unwrap();
+    kasus::sinkron(&mut tx, &nanti).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(status(&db, id).await, "tanpa_jawaban");
+
+    let rute = format!("/api/kasus/{id}/surat");
+    let (kode, d) = kirim(&t, "POST", &rute, json!({ "narasi": NARASI })).await;
+    assert_eq!(kode, 200, "{d}");
+    assert_eq!(
+        (&d["status"], &d["surat"]["jenis"]),
+        (&json!("siap"), &json!("lanjutan"))
+    );
+}
+
+/// Balasan lama di hari yang sama tidak boleh menjawab kiriman yang baru.
+async fn kirim_ulang_hari_sama(db: &PgPool, arti: &str, rute: &str, badan: Value) {
+    let t = toko(db).await;
+    let (id, jalan) = disetujui_dan_dikirim(db, &t).await;
+    lanjut(&t.k, &t.ruang, &jalan).await;
+    sqlx::query(
+        "INSERT INTO keputusan
+           (ruang_id, dokumen_id, nomor_pesanan, jenis, tanggal, kutipan, dibaca_oleh)
+         SELECT ruang_id, dokumen_id, 'SIM-1001', $1, '2026-12-28', 'Balasan.', 'aturan'
+         FROM keputusan LIMIT 1",
+    )
+    .bind(arti)
+    .execute(db)
+    .await
+    .unwrap();
+    let mut tx = db.begin().await.unwrap();
+    kasus::sinkron(&mut tx, &t.ruang).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_ne!(status(db, id).await, "terkirim");
+    let (kode, d) = kirim(&t, "POST", &format!("/api/kasus/{id}/{rute}"), badan).await;
+    assert_eq!(kode, 200, "{d}");
+    let (_, b) = siapkan(db, &t, "SIM-1001").await;
+    let (kode, b) = setujui(&t, id, &b).await;
+    assert_eq!(kode, 200, "{b}");
+    lanjut(&t.k, &t.ruang, b["jalan_id"].as_str().unwrap()).await;
+    assert_eq!(hitung(db, "kiriman").await, 2);
+    let mut tx = db.begin().await.unwrap();
+    kasus::sinkron(&mut tx, &t.ruang).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(status(db, id).await, "terkirim");
+}
+
+#[sqlx::test]
+async fn balasan_lama_tidak_menolak_kiriman_baru(db: PgPool) {
+    kirim_ulang_hari_sama(&db, "keberatan_ditolak", "ajukan-lagi", Value::Null).await;
+}
+
+#[sqlx::test]
+async fn permintaan_bukti_lama_tidak_menahan_kiriman_baru(db: PgPool) {
+    let badan = json!({ "bukti_dilampirkan": true });
+    kirim_ulang_hari_sama(&db, "minta_bukti", "jawab", badan).await;
+}
+
+#[sqlx::test]
+async fn isi_berubah_sebelum_kirim_mencabut_izin(db: PgPool) {
+    let t = toko(&db).await;
+    let (id, jalan) = disetujui_dan_dikirim(&db, &t).await;
+    sqlx::query("UPDATE laporan SET nama = 'lain.xlsx'")
+        .execute(&db)
+        .await
+        .unwrap();
+    lanjut(&t.k, &t.ruang, &jalan).await;
+    assert_eq!(hitung(&db, "kiriman").await, 0);
+    assert_eq!(hitung(&db, "persetujuan").await, 0);
+    assert_eq!(status(&db, id).await, "siap");
+    let (_, d) = kirim(&t, "GET", &format!("/api/kasus/{id}"), Value::Null).await;
+    assert_eq!(d["surat"]["versi"], 2, "{d}");
+}
+
+#[sqlx::test]
+async fn jalan_kirim_terikat_ke_kasusnya(db: PgPool) {
+    let t = toko(&db).await;
+    let (lain, _) = siapkan(&db, &t, "SIM-1003").await;
+    let (id, jalan) = disetujui_dan_dikirim(&db, &t).await;
+    // Kasus lain yang juga berizin dan lebih tua: bukan urusan jalan ini.
+    for sql in [
+        "INSERT INTO persetujuan (ruang_id, surat_id, sidik)
+         SELECT ruang_id, id, sidik FROM surat WHERE kasus_id = $1",
+        "UPDATE kasus SET status = 'disetujui', dibuat = dibuat - interval '1 day' WHERE id = $1",
+    ] {
+        sqlx::query(sql).bind(lain).execute(&db).await.unwrap();
+    }
+    lanjut(&t.k, &t.ruang, &jalan).await;
+    assert_eq!(status(&db, id).await, "terkirim");
+    assert_eq!(status(&db, lain).await, "disetujui");
+}
+
+#[sqlx::test]
+async fn batal_setuju_lawan_kirim(db: PgPool) {
+    let t = toko(&db).await;
+    let (id, jalan) = disetujui_dan_dikirim(&db, &t).await;
+    let mut penahan = db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM ruang FOR UPDATE")
+        .execute(&mut *penahan)
+        .await
+        .unwrap();
+    let rute = format!("/api/kasus/{id}/batal-setuju");
+    let lepas = async {
+        // Keduanya sudah antre di kunci ruang sebelum dilepas.
+        let antre = "SELECT count(*) FROM pg_stat_activity
+                     WHERE datname = current_database() AND wait_event_type = 'Lock'";
+        for _ in 0..200 {
+            let n: i64 = sqlx::query_scalar(antre).fetch_one(&db).await.unwrap();
+            if n >= 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        penahan.commit().await.unwrap();
+    };
+    let ((kode, b), (), ()) = tokio::join!(
+        kirim(&t, "POST", &rute, Value::Null),
+        lanjut(&t.k, &t.ruang, &jalan),
+        lepas
+    );
+    let terkirim = hitung(&db, "kiriman").await;
+    if terkirim == 1 {
+        assert_eq!((kode, &b["kode"]), (409, &json!("sudah_terkirim")));
+        assert_eq!(status(&db, id).await, "terkirim");
+    } else {
+        assert_eq!(kode, 200, "{b}");
+        assert_eq!(status(&db, id).await, "siap");
+        assert_eq!(hitung(&db, "persetujuan").await, 0);
+    }
+}
+
+#[sqlx::test]
+async fn templat_ruang_besar_bertahap(db: PgPool) {
+    let t = toko(&db).await;
+    for sql in [
+        "INSERT INTO pesanan (ruang_id, nomor, status, dibuat_pada)
+         SELECT $1, 'BESAR-' || lpad(n::text, 5, '0'),
+                CASE WHEN n <= 220 THEN 'Batal' ELSE 'Selesai' END, '2026-12-01'
+         FROM generate_series(1, 2000) n",
+        "INSERT INTO komponen
+           (ruang_id, laporan_id, pesanan_id, nama, jumlah, dilepas_pada, sheet, baris)
+         SELECT $1, l.id, p.id, 'Biaya Administrasi', -1000, '2026-12-05', 'Income',
+                (row_number() OVER ())::int + 1000
+         FROM pesanan p, (SELECT id FROM laporan WHERE ruang_id = $1
+                          AND jenis = 'penghasilan' LIMIT 1) l
+         WHERE p.ruang_id = $1 AND p.nomor LIKE 'BESAR-%'",
+    ] {
+        sqlx::query(sql)
+            .bind(t.ruang.id)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    let jalan = putaran::mulai(&db, &t.ruang, JenisJalan::Periksa, "Periksa.")
+        .await
+        .unwrap();
+    let mulai = std::time::Instant::now();
+    let mut lama_surat = Vec::new();
+    loop {
+        let aliran = putaran::lanjut(&t.k, &t.ruang, jalan).await.unwrap();
+        let mut aliran = std::pin::pin!(aliran);
+        let (mut selesai, mut sebelum) = (false, std::time::Instant::now());
+        while let Some(p) = aliran.next().await {
+            match p {
+                putaran::Peristiwa::Langkah(l) if l["alat"] == "susun_surat" => {
+                    lama_surat.push(sebelum.elapsed());
+                }
+                putaran::Peristiwa::Selesai => selesai = true,
+                putaran::Peristiwa::Galat(e) => panic!("{e:?}"),
+                _ => {}
+            }
+            sebelum = std::time::Instant::now();
+        }
+        if selesai {
+            break;
+        }
+    }
+    let siap: i64 = sqlx::query_scalar("SELECT count(*) FROM kasus WHERE status = 'siap'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    println!(
+        "siap {siap}, total {:?}, susun_surat {lama_surat:?}",
+        mulai.elapsed()
+    );
+    assert!(siap >= 200);
+    assert_eq!(hitung(&db, "surat").await, siap);
+    assert_eq!(lama_surat.len() as i64, (siap + 49) / 50);
 }

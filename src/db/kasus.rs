@@ -108,6 +108,7 @@ pub async fn muat(
         selisih: None,
         keputusan: vec![],
         ada_foto_timbangan: false,
+        sudah_dikirim: false,
         jawaban: Jawaban::default(),
         cakupan,
     };
@@ -245,11 +246,26 @@ pub async fn muat(
          WHERE b.ruang_id = $1 AND k.pesanan_id IS NOT NULL",
     )
     .bind(ruang_id)
-    .fetch_all(tx)
+    .fetch_all(&mut *tx)
     .await?;
     for id in foto {
         if let Some(d) = hasil.get_mut(&id) {
             d.ada_foto_timbangan = true;
+        }
+    }
+
+    let dikirim: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT c.pesanan_id FROM kiriman k
+         JOIN surat s ON s.ruang_id = $1 AND s.id = k.surat_id
+         JOIN kasus c ON c.ruang_id = $1 AND c.id = s.kasus_id
+         WHERE k.ruang_id = $1 AND c.jenis = 'selisih_ongkir' AND c.pesanan_id IS NOT NULL",
+    )
+    .bind(ruang_id)
+    .fetch_all(tx)
+    .await?;
+    for id in dikirim {
+        if let Some(d) = hasil.get_mut(&id) {
+            d.sudah_dikirim = true;
         }
     }
 
@@ -281,20 +297,42 @@ pub async fn data_pesanan(
     data.remove(&pesanan_id).ok_or(Galat::TidakAda)
 }
 
-/// Tanggal kirim dan batas tanggapan kiriman terakhir tiap kasus.
+/// Kiriman terakhir suatu kasus. `sesudah`: keputusan pesanannya yang tercatat sesudah kiriman
+/// itu dibuat; hanya itu yang bisa menjawabnya (R45).
+pub struct Terkirim {
+    pub tanggal: NaiveDate,
+    pub batas: NaiveDate,
+    pub sesudah: Vec<Uuid>,
+}
+
 pub async fn kiriman(
     tx: &mut PgConnection,
     ruang_id: Uuid,
-) -> Result<HashMap<Uuid, (NaiveDate, NaiveDate)>, Galat> {
-    let baris: Vec<(Uuid, NaiveDate, NaiveDate)> = sqlx::query_as(
-        "SELECT s.kasus_id, k.tanggal, k.batas_tanggapan FROM kiriman k
+) -> Result<HashMap<Uuid, Terkirim>, Galat> {
+    let baris: Vec<(Uuid, NaiveDate, NaiveDate, Vec<Uuid>)> = sqlx::query_as(
+        "SELECT s.kasus_id, k.tanggal, k.batas_tanggapan, ARRAY(
+           SELECT h.id FROM kasus c
+           JOIN pesanan p ON p.ruang_id = $1 AND p.id = c.pesanan_id
+           JOIN keputusan h ON h.ruang_id = $1 AND h.nomor_pesanan = p.nomor
+           WHERE c.ruang_id = $1 AND c.id = s.kasus_id AND h.dibuat > k.dibuat)
+         FROM kiriman k
          JOIN surat s ON s.ruang_id = $1 AND s.id = k.surat_id
          WHERE k.ruang_id = $1 ORDER BY s.versi",
     )
     .bind(ruang_id)
     .fetch_all(tx)
     .await?;
-    Ok(baris.into_iter().map(|b| (b.0, (b.1, b.2))).collect())
+    Ok(baris
+        .into_iter()
+        .map(|(kasus, tanggal, batas, sesudah)| {
+            let t = Terkirim {
+                tanggal,
+                batas,
+                sesudah,
+            };
+            (kasus, t)
+        })
+        .collect())
 }
 
 pub(crate) async fn ubah(
