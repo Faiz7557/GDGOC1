@@ -777,3 +777,110 @@ fn samar_tetap_cepat() {
     samar(&teks);
     assert!(mulai.elapsed().as_secs() < 2, "{:?}", mulai.elapsed());
 }
+
+#[test]
+fn diterima_bukan_persetujuan() {
+    for teks in [
+        "Banding SIM-1001 telah diterima oleh tim kami.",
+        "Banding SIM-1001 sudah diterima. Mohon tunggu hasilnya.",
+    ] {
+        assert_eq!(arti(teks, BandingDisetujui), TidakJelas, "{teks}");
+    }
+    let teks = "Paket sudah diterima pembeli, klaim SIM-1001 kami tutup.";
+    assert_eq!(arti(teks, KlaimDisetujui), TidakJelas);
+    for (teks, jenis) in [
+        (
+            "Banding SIM-1001 telah diterima oleh tim kami.",
+            BukanKeputusan,
+        ),
+        (
+            "Banding SIM-1001 sudah diterima. Mohon kirim foto tambahan.",
+            MintaBukti,
+        ),
+        (
+            "Banding SIM-1001 ditolak karena barang sudah diterima pembeli.",
+            BandingDitolak,
+        ),
+    ] {
+        assert_eq!(arti(teks, jenis), jenis, "{teks}");
+    }
+}
+
+#[test]
+fn putusan_untuk_pembeli_bukan_kemenangan_penjual() {
+    for teks in [
+        "Banding SIM-1001 dimenangkan oleh pembeli.",
+        "Kami mengabulkan permintaan pembeli atas banding SIM-1001.",
+        "Kami menyetujui pengembalian dana kepada pembeli untuk banding SIM-1001.",
+        "Banding SIM-1001: pengembalian dana ke pembeli disetujui.",
+    ] {
+        assert_eq!(arti(teks, BandingDisetujui), TidakJelas, "{teks}");
+    }
+    let teks = "Banding SIM-1001 disetujui, walau barang ditolak pembeli.";
+    assert_eq!(arti(teks, BandingDisetujui), BandingDisetujui);
+    // Slogan tanpa nomor pesanan bukan putusan.
+    let teks = "Banding SIM-1001 sedang ditinjau. Kami selalu mendukung penjual.";
+    let coba = |jenis, kutipan| periksa(teks, entri(Some("SIM-1001"), jenis, kutipan)).jenis;
+    assert_eq!(
+        coba(BandingDisetujui, "Kami selalu mendukung penjual."),
+        TidakJelas
+    );
+    let kutipan = "Banding SIM-1001 sedang ditinjau.";
+    assert_eq!(coba(BukanKeputusan, kutipan), BukanKeputusan);
+}
+
+#[test]
+fn penolakan_dengan_saran_banding_ulang_tetap_tegas() {
+    let tolak = "Banding SIM-1001 ditolak, namun Anda dapat mengajukan banding ulang.";
+    assert_eq!(arti(tolak, BandingDitolak), BandingDitolak);
+    let e = baca_aturan(tolak, tgl("2026-12-22"), &Default::default());
+    assert_eq!(e[0].jenis, BandingDitolak);
+    let setuju = "Banding SIM-1001 disetujui.";
+    let teks = format!("{setuju} {tolak}");
+    let e = entri(Some("SIM-1001"), BandingDisetujui, setuju);
+    assert_eq!(periksa(&teks, e).jenis, TidakJelas);
+    let teks = "Banding SIM-1001 disetujui atau ditolak akan kami kabarkan.";
+    for jenis in [BandingDisetujui, BandingDitolak] {
+        assert_eq!(arti(teks, jenis), TidakJelas);
+    }
+}
+
+#[test]
+fn syarat_dan_baris_terpotong() {
+    for teks in [
+        "Sebelum banding SIM-1001 disetujui, lengkapi bukti.",
+        "Kirim bukti agar banding SIM-1001 disetujui.",
+        "Kirim bukti supaya banding SIM-1001 disetujui.",
+        "Jika bukti lengkap,\nbanding SIM-1001 disetujui.",
+        "Banding SIM-1001 disetujui apabila\nbukti lengkap.",
+    ] {
+        assert_eq!(arti(teks, BandingDisetujui), TidakJelas, "{teks}");
+        let e = baca_aturan(teks, tgl("2026-12-22"), &Default::default());
+        assert_eq!(e[0].jenis, TidakJelas, "{teks}");
+    }
+    // Bantahan yang terpotong baris tetap terbaca.
+    let teks = "Banding SIM-1001 disetujui. Jika lewat,\nbanding itu dibatalkan.";
+    let e = entri(
+        Some("SIM-1001"),
+        BandingDisetujui,
+        "Banding SIM-1001 disetujui.",
+    );
+    assert_eq!(periksa(teks, e).jenis, TidakJelas);
+}
+
+#[test]
+fn tanggal_utuh_telepon_tersamar() {
+    for utuh in [
+        "08-12-2026 10:30",
+        "08.12.2026 10.30 WIB",
+        "08/12/2026",
+        "Pada 08 12 2026 10 30",
+        "Total 628.500.000.000",
+    ] {
+        assert_eq!(samar(utuh), utuh);
+    }
+    for n in ["0812 34 56 78 90", "62.812.3456.7890", "0812 / 3456 / 7890"] {
+        assert_eq!(samar(&format!("Hubungi {n}.")), "Hubungi [telepon].", "{n}");
+    }
+    assert_eq!(samar("WhatsApp081234567890"), "WhatsApp[telepon]");
+}

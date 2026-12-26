@@ -73,6 +73,8 @@ fn kalimat(teks: &str) -> Vec<&str> {
     for (i, c) in teks.char_indices() {
         let ujung = i + c.len_utf8();
         let putus = c == '\n'
+            && !(teks[awal..i].trim_end().ends_with(',')
+                || teks[ujung..].trim_start().starts_with(char::is_lowercase))
             || (matches!(c, '.' | '!' | '?')
                 && teks[ujung..]
                     .chars()
@@ -150,7 +152,7 @@ fn pokok_di(kata: &[String], i: usize) -> Option<&'static str> {
 }
 
 /// "akan", "dapat", atau "bisa" di sekitar kata putusan di `i`.
-fn rencana(kata: &[String], i: usize) -> bool {
+fn rencana(kata: &[String], i: usize, setuju: bool) -> bool {
     let yang = i > 0 && kata[i - 1] == "yang";
     let dana = [
         "dana",
@@ -167,6 +169,9 @@ fn rencana(kata: &[String], i: usize) -> bool {
         } else if j < i {
             // "tidak dapat disetujui" itu penolakan tegas.
             j == 0 || kata[j - 1] != "tidak"
+        } else if !setuju {
+            // "ditolak, namun Anda dapat mengajukan lagi" tetap penolakan.
+            false
         } else {
             // Sesudah putusan, yang belum terjadi boleh hanya perpindahan uangnya.
             let uang = ada(&kata[i + 1..j], &dana)
@@ -202,9 +207,10 @@ fn vonis(kalimat: &str) -> Vec<Vonis> {
         };
         let (setuju, baku, memihak) = match k.as_str() {
             "disetujui" => (true, true, false),
-            "ditolak" => (false, true, false),
-            "menyetujui" | "setujui" | "dikabulkan" | "mengabulkan" | "diterima"
-            | "dimenangkan" | "memenangkan" => (true, false, false),
+            // "ditolak pembeli" alasan paket kembali, bukan putusan.
+            "ditolak" if kata.get(i + 1).is_none_or(|k| k != "pembeli") => (false, true, false),
+            "menyetujui" | "setujui" | "dikabulkan" | "mengabulkan" | "dimenangkan"
+            | "memenangkan" => (true, false, false),
             "menolak" if !ada(&kata[i.saturating_sub(2)..i], &["pembeli"]) => (false, false, false),
             "berpihak" | "mendukung" if ["toko", "anda", "penjual"].contains(&sesudah()) => {
                 (true, false, true)
@@ -213,8 +219,6 @@ fn vonis(kalimat: &str) -> Vec<Vonis> {
             _ => continue,
         };
         let depan = &kata[i.saturating_sub(3)..i];
-        // "Banding sudah diterima dan sedang ditinjau" baru tanda terima.
-        let tanda_terima = k == "diterima" && ada(&kata, &["ditinjau", "diproses", "sedang"]);
         hasil.push(Vonis {
             // "Kami mengabulkan banding Anda": pokoknya di belakang.
             pokok: match pokok {
@@ -229,7 +233,9 @@ fn vonis(kalimat: &str) -> Vec<Vonis> {
             ingkar: ["belum", "tidak", "bukan"]
                 .into_iter()
                 .find(|x| ada(depan, &[x])),
-            ragu: syarat || tanda_terima || rencana(&kata, i),
+            ragu: syarat
+                || ada(&kata[..i], &["sebelum", "agar", "supaya"])
+                || rencana(&kata, i, setuju),
         });
     }
     hasil
@@ -442,27 +448,46 @@ fn untuk_pembeli(kalimat: &str) -> bool {
     kembali || vonis(kalimat).iter().any(|v| v.memihak && !v.setuju)
 }
 
-/// Putusan yang pasti, apa pun arahnya.
-fn memutuskan(kalimat: &str) -> bool {
-    vonis(kalimat)
-        .iter()
-        .any(|v| !v.ragu && v.ingkar != Some("belum") && (v.memihak || !v.pokok.is_empty()))
+fn menyebut(kalimat: &str, nomor: &str) -> bool {
+    kalimat
+        .split(|c: char| !(c.is_alphanumeric() || c == '-'))
+        .any(|t| t.trim_matches('-') == nomor)
+}
+
+/// Putusan yang pasti, apa pun arahnya. Memihak tanpa pokok hanya dihitung bila menyebut
+/// pesanannya, supaya slogan tidak dianggap putusan.
+fn memutuskan(kalimat: &str, nomor: Option<&str>) -> bool {
+    let disebut = nomor.is_some_and(|n| menyebut(kalimat, n));
+    vonis(kalimat).iter().any(|v| {
+        !v.ragu && v.ingkar != Some("belum") && (v.memihak && disebut || !v.pokok.is_empty())
+    })
 }
 
 /// R34: kalimat ini sendiri menyatakan `jenis`, dengan pokok yang sama.
-fn membuktikan(jenis: JenisKeputusan, kalimat: &str) -> bool {
+fn membuktikan(jenis: JenisKeputusan, kalimat: &str, nomor: Option<&str>) -> bool {
     use JenisKeputusan::*;
     let pokok = match jenis {
         BandingDisetujui | BandingDitolak => "banding",
         KlaimDisetujui | KlaimDitolak => "klaim",
         _ => "keberatan",
     };
+    // "pembeli" di kalimat persetujuan berarti bisa jadi dia yang menang; kecuali sebagai alasan.
+    let kata = kata(kalimat);
+    let untuk_dia = kata.iter().enumerate().any(|(i, k)| {
+        k == "pembeli"
+            && kata.get(i + 1).is_none_or(|k| k != "menolak")
+            && (i == 0 || kata[i - 1] != "ditolak")
+    });
+    if setuju(jenis) && untuk_dia {
+        return false;
+    }
+    let disebut = nomor.is_some_and(|n| menyebut(kalimat, n));
     vonis(kalimat).iter().any(|v| {
         let arah = match v.ingkar {
             None => v.setuju == setuju(jenis),
             Some(i) => i == "tidak" && v.setuju && !setuju(jenis),
         };
-        !v.ragu && arah && (v.pokok == pokok || v.memihak && v.pokok.is_empty())
+        !v.ragu && arah && (v.pokok == pokok || v.memihak && v.pokok.is_empty() && disebut)
     })
 }
 
@@ -545,12 +570,9 @@ pub fn periksa_entri(teks: &str, tanggal: NaiveDate, e: Entri) -> Entri {
         }
     }
 
-    let nomor = e.nomor_pesanan.filter(|n| {
-        n.bytes().any(|b| b.is_ascii_digit())
-            && teks
-                .split(|c: char| !(c.is_alphanumeric() || c == '-'))
-                .any(|t| t.trim_matches('-') == n)
-    });
+    let nomor = e
+        .nomor_pesanan
+        .filter(|n| n.bytes().any(|b| b.is_ascii_digit()) && menyebut(teks, n));
     let dikenal = HashSet::new();
     // Kalimat yang hanya menyebut pesanan lain tidak ikut menilai.
     let lingkup: Vec<&str> = semua
@@ -567,16 +589,6 @@ pub fn periksa_entri(teks: &str, tanggal: NaiveDate, e: Entri) -> Entri {
         .filter(|k| lingkup.contains(k))
         .collect();
 
-    // Pesan yang dibungkus baris: kalimat yang terpotong di tengah dinilai utuh.
-    let terpotong = milik
-        .split_last()
-        .is_some_and(|(_, depan)| depan.iter().all(|k| !k.ends_with(['.', '!', '?'])));
-    let sambung = if terpotong {
-        milik.join(" ")
-    } else {
-        String::new()
-    };
-
     let lolos = !milik.is_empty()
         && nomor.is_some()
         && e.nominal.is_none_or(|n| {
@@ -585,11 +597,11 @@ pub fn periksa_entri(teks: &str, tanggal: NaiveDate, e: Entri) -> Entri {
         && e.janji_hari_kerja.is_none_or(|n| (1..=60).contains(&n))
         && match e.jenis {
             TidakJelas => true,
-            BukanKeputusan | MintaBukti => {
-                !lingkup.iter().any(|k| memutuskan(k) || untuk_pembeli(k))
-            }
+            BukanKeputusan | MintaBukti => !lingkup
+                .iter()
+                .any(|k| memutuskan(k, nomor.as_deref()) || untuk_pembeli(k)),
             j => {
-                (milik.iter().any(|k| membuktikan(j, k)) || membuktikan(j, &sambung))
+                milik.iter().any(|k| membuktikan(j, k, nomor.as_deref()))
                     && !berlawanan(j, &dikutip, &lingkup)
             }
         };
@@ -659,7 +671,7 @@ fn urai(
             continue;
         }
         let putus = semua.iter().find(|k| {
-            (memutuskan(k) || untuk_pembeli(k)) && nomor_pesanan(k, dikenal).contains(&n)
+            (memutuskan(k, Some(n)) || untuk_pembeli(k)) && nomor_pesanan(k, dikenal).contains(&n)
         });
         if let Some(k) = putus {
             hasil.push(Entri {

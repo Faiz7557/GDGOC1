@@ -42,12 +42,12 @@ fn awal_telepon(b: &[u8]) -> bool {
     seluler || rumah
 }
 
-/// Panjang byte pemisah di awal `b`, paling banyak dua tanda.
+/// Panjang byte pemisah di awal `b`, paling banyak tiga tanda (" / ").
 fn pemisah(b: &[u8]) -> usize {
     let mut n = 0;
-    for _ in 0..2 {
+    for _ in 0..3 {
         n += match b.get(n) {
-            Some(c) if b" -.()".contains(c) => 1,
+            Some(c) if b" -.()/".contains(c) => 1,
             _ if b[n..].starts_with("\u{2013}".as_bytes()) => 3,
             _ => break,
         };
@@ -67,6 +67,18 @@ fn telepon(teks: &str) -> String {
             continue;
         }
         let (mut ujung, mut jumlah) = (i + 1, usize::from(b[i] != b'+'));
+        // Kelompok dua angka hanya lazim sesudah "+62" atau "0812"; tanpa itu tanggal termakan.
+        let pendek = b[i] == b'+' || (i..i + 4).all(angka);
+        // "628.500.000" tanpa "+" lebih mungkin uang.
+        let deret = teks[i..]
+            .split(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .next()
+            .unwrap_or("")
+            .trim_end_matches('.');
+        if b[i] == b'6' && deret.contains('.') && deret.split('.').skip(1).all(|k| k.len() == 3) {
+            i += deret.len();
+            continue;
+        }
         loop {
             while angka(ujung) {
                 ujung += 1;
@@ -75,10 +87,8 @@ fn telepon(teks: &str) -> String {
             let p = pemisah(&b[ujung..]);
             let lanjut = (ujung + p..).take_while(|&j| angka(j)).count();
             // Kelompok dua angka hanya selagi nomornya belum utuh, supaya "12 Des" tidak ikut.
-            let cukup = lanjut >= 3 || lanjut == 2 && jumlah < 12;
-            // "628.500.000" tanpa "+" lebih mungkin uang.
-            let uang = b[i] == b'6' && b[ujung..ujung + p].contains(&b'.');
-            if p == 0 || !cukup || uang || jumlah + lanjut > 15 {
+            let cukup = lanjut >= 3 || lanjut == 2 && pendek && jumlah < 12;
+            if p == 0 || !cukup || jumlah + lanjut > 15 {
                 break;
             }
             ujung += p;
@@ -111,7 +121,7 @@ fn boleh_mulai(depan: &str) -> bool {
         None => false,
     };
     // "WA0812..." ditulis menempel.
-    let sapaan = ["wa", "hp", "telp"].iter().any(|s| {
+    let sapaan = ["wa", "whatsapp", "hp", "telp"].iter().any(|s| {
         depan
             .len()
             .checked_sub(s.len())
