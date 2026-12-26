@@ -135,7 +135,12 @@ fn rapikan(teks: &str) -> String {
 }
 
 fn teks_pesan(v: &Value) -> Result<String, Galat> {
-    let teks = rapikan(v.as_str().ok_or(Galat::MasukanSalah)?);
+    let mentah = v.as_str().ok_or(Galat::MasukanSalah)?;
+    // Ditolak sebelum diproses, supaya kiriman raksasa tidak membuang CPU.
+    if mentah.chars().count() > MAKS_TEKS {
+        return Err(Galat::MasukanSalah);
+    }
+    let teks = rapikan(mentah);
     if teks.is_empty() || teks.chars().count() > MAKS_TEKS {
         return Err(Galat::MasukanSalah);
     }
@@ -233,6 +238,8 @@ pub async fn gambar(
     };
     let balasan = panggil_berbayar(&k.db, ruang.id, &k.otak, m).await;
     let terbaca = balasan.ok().and_then(|b| b.teks).unwrap_or_default();
+    let terbaca: String = terbaca.chars().take(MAKS_TEKS).collect();
+    // "[email]" bisa lebih panjang daripada alamat pendek yang digantinya.
     let teks: String = rapikan(&terbaca).chars().take(MAKS_TEKS).collect();
     if teks.is_empty() {
         return Err(Galat::GambarBelumTerbaca);
