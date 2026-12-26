@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "buildCommand": "mkdir -p web/dist && cp web/index.html web/dist/",
+  "buildCommand": "npm --prefix web ci && npm --prefix web run build",
   "outputDirectory": "web/dist",
   "build": { "env": { "RUSTUP_TOOLCHAIN": "1.101.0" } },
   "regions": ["sin1"],
