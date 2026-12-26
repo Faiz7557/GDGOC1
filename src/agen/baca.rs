@@ -1,7 +1,7 @@
 //! Pembaca pesan (AI Engineering bagian 4): AI tanpa alat yang hasilnya diperiksa kode, atau
 //! pola kata bila AI tidak bisa. Yang tidak pasti menjadi `tidak_jelas`.
 
-use super::{Masukan, Otak, Tujuan, anggaran::panggil_berbayar};
+use super::{GalatOtak, Masukan, Otak, Tujuan, anggaran::panggil_berbayar, gemini::pesan_pengguna};
 use crate::{
     aturan::JenisKeputusan,
     db::{self, pesan::Keputusan},
@@ -13,7 +13,7 @@ use crate::{
 use chrono::NaiveDate;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::HashSet, sync::Arc, time::Duration};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
@@ -705,18 +705,23 @@ async fn baca_ai(
     teks: &str,
     tanggal: NaiveDate,
     dikenal: &HashSet<String>,
-) -> Option<Vec<Entri>> {
+) -> Result<Option<Vec<Entri>>, Galat> {
     let isi = tanpa_tanda(teks);
     let m = Masukan {
         tujuan: Tujuan::Baca,
         instruksi: INSTRUKSI,
-        item: vec![json!({ "role": "user", "content": format!("<pesan>\n{isi}\n</pesan>") })],
+        item: vec![pesan_pengguna(&format!("<pesan>\n{isi}\n</pesan>"))],
         alat: &[],
         skema: Some(skema()),
     };
-    // Galatnya sudah dicatat klien; di sini cukup jatuh ke pola kata.
-    let balasan = panggil_berbayar(db, ruang_id, otak, m).await.ok()?;
-    urai(teks, tanggal, dikenal, &balasan.teks?)
+    let balasan = match panggil_berbayar(db, ruang_id, otak, m).await {
+        Ok(b) => b,
+        // Belum dibaca, supaya dicoba lagi setelah jedanya.
+        Err(GalatOtak::Penuh(jeda)) => return Err(Galat::AiPenuh(jeda)),
+        // Galatnya sudah dicatat klien; di sini cukup jatuh ke pola kata.
+        Err(_) => return Ok(None),
+    };
+    Ok(balasan.teks.and_then(|t| urai(teks, tanggal, dikenal, &t)))
 }
 
 async fn baca_satu(
@@ -725,11 +730,23 @@ async fn baca_satu(
     otak: Otak,
     dikenal: Arc<HashSet<String>>,
     (id, teks, tanggal): (Uuid, String, NaiveDate),
+    tertahan: Option<Duration>,
 ) -> Result<Vec<Keputusan>, Galat> {
-    let (entri, oleh) = match baca_ai(&db, ruang_id, &otak, &teks, tanggal, &dikenal).await {
-        Some(e) => (e, "ai"),
-        None => (baca_aturan(&teks, tanggal, &dikenal), "aturan"),
+    // R38: AI hanya untuk yang tidak pasti bagi pola kata, karena kuotanya dipakai bersama.
+    let aturan = baca_aturan(&teks, tanggal, &dikenal);
+    let ragu = aturan
+        .iter()
+        .any(|e| e.jenis == JenisKeputusan::TidakJelas || e.nomor_pesanan.is_none());
+    let ai = if ragu {
+        // Kuota baru saja penuh: jangan ditanyakan lagi di putaran ini.
+        if let Some(jeda) = tertahan.filter(|_| otak.aktif()) {
+            return Err(Galat::AiPenuh(jeda));
+        }
+        baca_ai(&db, ruang_id, &otak, &teks, tanggal, &dikenal).await?
+    } else {
+        None
     };
+    let (entri, oleh) = ai.map_or((aturan, "aturan"), |e| (e, "ai"));
     let entri: Vec<_> = entri.into_iter().map(|e| (id, tanggal, e)).collect();
     let mut tx = db.begin().await?;
     db::laporan::kunci(&mut tx, ruang_id).await?;
@@ -744,7 +761,7 @@ async fn baca_satu(
 }
 
 /// Membaca semua pesan yang belum dibaca dan menyimpan keputusannya. Tidak menyinkronkan kasus.
-/// Pesan yang gagal disimpan tetap belum dibaca.
+/// Pesan yang gagal disimpan tetap belum dibaca. `Galat::AiPenuh` berarti sebagian menunggu kuota.
 pub async fn baca_semua(db: &PgPool, ruang: &Ruang, otak: &Otak) -> Result<Vec<Keputusan>, Galat> {
     let mut koneksi = db.acquire().await?;
     let pesan = db::kasus::pesan_belum_dibaca(&mut koneksi, ruang.id).await?;
@@ -753,6 +770,7 @@ pub async fn baca_semua(db: &PgPool, ruang: &Ruang, otak: &Otak) -> Result<Vec<K
     drop(koneksi);
     let mut antre = pesan.into_iter();
     let (mut jalan, mut hasil) = (JoinSet::new(), Vec::new());
+    let mut penuh = None;
     loop {
         while jalan.len() < MAKS_BERSAMAAN {
             let Some(p) = antre.next() else { break };
@@ -762,13 +780,15 @@ pub async fn baca_semua(db: &PgPool, ruang: &Ruang, otak: &Otak) -> Result<Vec<K
                 otak.clone(),
                 dikenal.clone(),
                 p,
+                penuh,
             ));
         }
         match jalan.join_next().await {
             Some(Ok(Ok(k))) => hasil.extend(k),
+            Some(Ok(Err(Galat::AiPenuh(jeda)))) => penuh = Some(jeda),
             Some(Ok(Err(e))) => eprintln!("baca: {e:?}"),
             Some(Err(e)) => eprintln!("baca: {e}"),
-            None => return Ok(hasil),
+            None => return penuh.map_or(Ok(hasil), |j| Err(Galat::AiPenuh(j))),
         }
     }
 }

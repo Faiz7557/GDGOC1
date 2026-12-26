@@ -1,7 +1,7 @@
 pub mod alat;
 pub mod anggaran;
 pub mod baca;
-pub mod luna;
+pub mod gemini;
 pub mod putaran;
 
 use serde_json::Value;
@@ -11,7 +11,7 @@ use serde_json::Value;
 pub enum Otak {
     #[default]
     Mati,
-    Luna(luna::Luna),
+    Gemini(gemini::Gemini),
     #[cfg(debug_assertions)]
     Rekaman(Rekaman),
 }
@@ -110,26 +110,19 @@ impl std::fmt::Debug for Panggilan {
     }
 }
 
-/// `masuk` sudah mencakup `cache` dan `tulis_cache`.
+/// `masuk` sudah mencakup `cache`; `keluar` sudah mencakup token berpikir.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Pakai {
     pub masuk: u32,
     pub cache: u32,
-    pub tulis_cache: u32,
     pub keluar: u32,
 }
 
 impl Pakai {
-    /// Nanodolar.
+    /// Nanodolar, harga paket berbayar (paket gratis pun dibukukan supaya batas ruang berarti).
     pub fn biaya(self) -> i64 {
-        let biasa = self
-            .masuk
-            .saturating_sub(self.cache)
-            .saturating_sub(self.tulis_cache);
-        i64::from(biasa) * 100
-            + i64::from(self.cache) * 10
-            + i64::from(self.tulis_cache) * 125
-            + i64::from(self.keluar) * 500
+        let biasa = self.masuk.saturating_sub(self.cache);
+        i64::from(biasa) * 300 + i64::from(self.cache) * 30 + i64::from(self.keluar) * 2_500
     }
 }
 
@@ -140,6 +133,8 @@ pub enum GalatOtak {
     WaktuHabis,
     Jaringan,
     Http(u16),
+    /// Kuota per menit penuh; coba lagi setelah jeda ini.
+    Penuh(std::time::Duration),
     /// Balasan 200 yang tidak bisa dipakai.
     Jawaban(&'static str),
     Database,

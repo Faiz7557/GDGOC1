@@ -56,6 +56,7 @@ fn peristiwa(p: Peristiwa) -> Result<Event, Infallible> {
     let (nama, data) = match p {
         Peristiwa::Langkah(l) => ("langkah", l),
         Peristiwa::Lanjut => ("lanjut", json!({})),
+        Peristiwa::Tunggu(detik) => ("lanjut", json!({ "tunggu": detik })),
         Peristiwa::Selesai => ("selesai", json!({})),
         Peristiwa::Galat(Galat::AgenSedangJalan) => (
             "galat",

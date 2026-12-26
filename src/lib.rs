@@ -11,7 +11,7 @@ pub mod samar;
 pub mod simulasi;
 pub mod uang;
 
-use agen::luna::{self, Luna};
+use agen::gemini::{self, Gemini};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Request, State},
@@ -99,7 +99,7 @@ pub async fn keadaan_dari_env() -> Result<Keadaan, Galat> {
 }
 
 fn otak_dari_env() -> agen::Otak {
-    let kunci = std::env::var("OPENAI_API_KEY").unwrap_or_default();
+    let kunci = std::env::var("GEMINI_API_KEY").unwrap_or_default();
     let kunci = kunci.trim();
     if std::env::var("AI_AKTIF").is_ok_and(|v| v == "0") || kunci.is_empty() {
         return agen::Otak::Mati;
@@ -107,9 +107,9 @@ fn otak_dari_env() -> agen::Otak {
     let model = std::env::var("MODEL_AI")
         .ok()
         .filter(|m| !m.is_empty())
-        .unwrap_or_else(|| luna::MODEL.into());
-    Luna::baru(luna::URL, kunci, &model, luna::BATAS_WAKTU)
-        .map_or(agen::Otak::Mati, agen::Otak::Luna)
+        .unwrap_or_else(|| gemini::MODEL.into());
+    Gemini::baru(gemini::URL, kunci, &model, gemini::BATAS_WAKTU)
+        .map_or(agen::Otak::Mati, agen::Otak::Gemini)
 }
 
 async fn sehat(State(k): State<Keadaan>) -> Result<Json<Value>, Galat> {

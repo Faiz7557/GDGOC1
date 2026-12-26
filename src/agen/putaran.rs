@@ -1,7 +1,12 @@
 //! Putaran agen (AI Engineering bagian 6). Semua keadaan ada di database, jadi putaran bisa
 //! dilanjutkan; tiap langkah disimpan dalam satu transaksi bersama perubahan datanya.
 
-use super::{Masukan, Otak, Tujuan, alat, anggaran::panggil_berbayar, baca::baca_semua};
+use super::{
+    Masukan, Otak, Tujuan, alat,
+    anggaran::panggil_berbayar,
+    baca::baca_semua,
+    gemini::{hasil_alat, pesan_pengguna},
+};
 use crate::{Keadaan, agen::GalatOtak, db, galat::Galat, kasus, rute::ruang::Ruang};
 use chrono::{DateTime, Utc};
 use futures_util::{Stream, stream};
@@ -35,6 +40,8 @@ Batas:
 
 const MAKS_LANGKAH: usize = 30;
 const MAKS_PUTARAN: Duration = Duration::from_secs(50);
+/// Tunggu kuota AI berturut-turut sebelum pindah ke mode aturan.
+const MAKS_TUNGGU: i16 = 5;
 const RINGKASAN: &str =
     "Pemeriksaan selesai. Yang bisa ditagih dan yang perlu jawabanmu ada di daftar.";
 
@@ -60,6 +67,8 @@ pub enum Peristiwa {
     Langkah(Value),
     /// Waktu putaran habis; peramban memanggil lagi.
     Lanjut,
+    /// Kuota AI per menit penuh; peramban memanggil lagi setelah sekian detik.
+    Tunggu(u64),
     Selesai,
     Galat(Galat),
 }
@@ -96,6 +105,7 @@ pub async fn lanjut(
                 jalan_id,
                 milik,
                 sudah_baca: false,
+                tunggu: None,
             };
             drop(c);
             tokio::spawn(pelaku.putar(kirim));
@@ -117,6 +127,8 @@ struct Pelaksana {
     /// Nilai `dikunci_sampai` yang kita pegang.
     milik: DateTime<Utc>,
     sudah_baca: bool,
+    /// Terisi bila putaran ini harus berhenti menunggu kuota AI.
+    tunggu: Option<u64>,
 }
 
 struct Baru<'a> {
@@ -147,6 +159,9 @@ impl Pelaksana {
                     }
                     if selesai {
                         break Some(Peristiwa::Selesai);
+                    }
+                    if let Some(detik) = self.tunggu {
+                        break Some(Peristiwa::Tunggu(detik));
                     }
                 }
                 Err(e) => break Some(Peristiwa::Galat(e)),
@@ -192,6 +207,7 @@ impl Pelaksana {
             &b.item,
         )
         .await?;
+        db::jalan::tunggu(&mut tx, self.ruang.id, self.jalan_id, false).await?;
         tx.commit().await?;
         self.milik = milik;
         Ok(langkah)
@@ -226,7 +242,7 @@ impl Pelaksana {
         // Rencana tampil lebih dulu (PRD F-10), baru pesan dibaca.
         if unread > 0 && jalan.ada_rencana && !self.sudah_baca {
             self.sudah_baca = true;
-            return Ok((Some(self.baca(unread, aturan).await?), false));
+            return self.baca(unread, aturan).await;
         }
         if aturan {
             return self.urutan_tetap(&lama, jalan.mode == "ai").await;
@@ -235,7 +251,7 @@ impl Pelaksana {
             return self.pindah("galat_berulang").await;
         }
 
-        let mut item = vec![json!({ "role": "user", "content": jalan.perintah })];
+        let mut item = vec![pesan_pengguna(&jalan.perintah)];
         for (_, _, i) in &lama {
             let i: Vec<Value> = serde_json::from_str(i).map_err(|_| Galat::Gangguan)?;
             item.extend(i);
@@ -252,12 +268,13 @@ impl Pelaksana {
             Ok(b) => b,
             Err(GalatOtak::Database) => return Err(Galat::Gangguan),
             Err(GalatOtak::AnggaranHabis) => return self.pindah("anggaran_habis").await,
+            Err(GalatOtak::Penuh(jeda)) => return self.penuh(jeda).await,
             Err(_) => return self.pindah("ai_tidak_tersedia").await,
         };
         let (mut tx, milik) = self.buka().await?;
         let mut item = balasan.item;
         let Some(p) = balasan.panggilan else {
-            item.push(json!({ "role": "user", "content": "Lanjutkan dengan memanggil alat." }));
+            item.push(pesan_pengguna("Lanjutkan dengan memanggil alat."));
             let b = Baru {
                 alat: None,
                 judul: "Menunggu langkah berikutnya".into(),
@@ -275,10 +292,7 @@ impl Pelaksana {
                                "teks": "Langkah ini belum berhasil." }),
             }
         };
-        item.push(
-            json!({ "type": "function_call_output", "call_id": p.call_id,
-                          "output": h.hasil.to_string() }),
-        );
+        item.push(hasil_alat(&p, &h.hasil));
         let tutup = p.nama == "selesai" && h.hasil.get("galat").is_none();
         // Nama karangan AI tidak disimpan sebagai nama alat.
         let b = Baru {
@@ -288,6 +302,21 @@ impl Pelaksana {
             item,
         };
         Ok((Some(self.simpan(tx, milik, b).await?), tutup))
+    }
+
+    /// Tidak menambah langkah: panggilan yang sama diulang setelah jedanya.
+    async fn penuh(&mut self, jeda: Duration) -> Result<(Option<Value>, bool), Galat> {
+        let (mut tx, milik) = self.buka().await?;
+        let kali = db::jalan::tunggu(&mut tx, self.ruang.id, self.jalan_id, true).await?;
+        tx.commit().await?;
+        self.milik = milik;
+        if kali > MAKS_TUNGGU {
+            // Pesan yang belum terbaca dibaca pola kata sesudah pindah.
+            self.sudah_baca = false;
+            return self.pindah("ai_penuh").await;
+        }
+        self.tunggu = Some(jeda.as_secs().max(1));
+        Ok((None, false))
     }
 
     async fn pindah(&mut self, sebab: &str) -> Result<(Option<Value>, bool), Galat> {
@@ -302,7 +331,7 @@ impl Pelaksana {
         Ok((Some(self.simpan(tx, milik, b).await?), false))
     }
 
-    async fn baca(&mut self, jumlah: usize, aturan: bool) -> Result<Value, Galat> {
+    async fn baca(&mut self, jumlah: usize, aturan: bool) -> Result<(Option<Value>, bool), Galat> {
         let mati = Otak::Mati;
         let otak = if aturan { &mati } else { &self.k.otak };
         let db = self.k.db.clone();
@@ -310,7 +339,7 @@ impl Pelaksana {
             let mut baca = pin!(baca_semua(&db, &self.ruang, otak));
             loop {
                 tokio::select! {
-                    k = &mut baca => break k?,
+                    k = &mut baca => break k,
                     // Banyak pesan bisa lebih lama daripada umur giliran.
                     () = tokio::time::sleep(Duration::from_secs(30)) => {
                         let mut c = db.acquire().await?;
@@ -322,6 +351,19 @@ impl Pelaksana {
                     }
                 }
             }
+        };
+        let keputusan = match keputusan {
+            Err(Galat::AiPenuh(jeda)) => {
+                let mut c = db.acquire().await?;
+                // Sebagian terbaca: hitungan tunggu mulai lagi.
+                let sisa = db::kasus::pesan_belum_dibaca(&mut c, self.ruang.id).await?;
+                if sisa.len() < jumlah {
+                    db::jalan::tunggu(&mut c, self.ruang.id, self.jalan_id, false).await?;
+                }
+                drop(c);
+                return self.penuh(jeda).await;
+            }
+            k => k?,
         };
         let (mut tx, milik) = self.buka().await?;
         // R4: sebelum agen mencari potongan, ruang belum punya kasus untuk disinkronkan.
@@ -338,7 +380,7 @@ impl Pelaksana {
             hasil: json!({ "teks": format!("{} keputusan dicatat, {ragu} belum jelas.", keputusan.len()) }),
             item: vec![],
         };
-        self.simpan(tx, milik, b).await
+        Ok((Some(self.simpan(tx, milik, b).await?), false))
     }
 
     /// Mode tanpa AI. `susun_surat` dengan narasi templat menyusul di tugas 11.

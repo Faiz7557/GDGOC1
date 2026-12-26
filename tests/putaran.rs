@@ -49,12 +49,9 @@ async fn contoh_terbaca(db: &PgPool) -> Ruang {
 fn panggil(n: usize, nama: &str, argumen: Value) -> Keluaran {
     let call_id = format!("call_{n}");
     Keluaran {
-        item: vec![
-            json!({ "type": "reasoning", "id": format!("rs_{n}"), "summary": [],
-                    "encrypted_content": format!("rahasia-{n}") }),
-            json!({ "type": "function_call", "call_id": call_id, "name": nama,
-                    "arguments": argumen.to_string() }),
-        ],
+        item: vec![json!({ "role": "model", "parts": [{
+            "functionCall": { "id": call_id, "name": nama, "args": argumen },
+            "thoughtSignature": format!("tanda-{n}") }] })],
         teks: None,
         panggilan: Some(Panggilan {
             call_id,
@@ -635,14 +632,18 @@ async fn item_penalaran_dikirim_ulang(db: PgPool) {
     let jalan = mulai(&db, &ruang).await;
     jalankan(&k, &ruang, jalan).await;
     let ketiga = &rekaman.diterima()[2];
-    assert_eq!(ketiga.len(), 7);
-    assert_eq!(ketiga[0]["content"], "Periksa laporan ini.");
-    assert_eq!(ketiga[1..3], pertama.item[..]);
-    assert_eq!(ketiga[3]["type"], "function_call_output");
-    assert_eq!(ketiga[3]["call_id"], "call_1");
-    assert_eq!(ketiga[4..6], kedua.item[..]);
-    assert_eq!(ketiga[6]["call_id"], "call_2");
-    assert!(ketiga[6]["output"].as_str().unwrap().contains("SIM-1008"));
+    assert_eq!(ketiga.len(), 5);
+    assert_eq!(ketiga[0]["parts"][0]["text"], "Periksa laporan ini.");
+    // Item model kembali persis, termasuk tanda pikirannya.
+    assert_eq!(ketiga[1], pertama.item[0]);
+    assert_eq!(ketiga[2]["parts"][0]["functionResponse"]["id"], "call_1");
+    assert_eq!(ketiga[3], kedua.item[0]);
+    let balas = &ketiga[4]["parts"][0]["functionResponse"];
+    assert_eq!(
+        (&balas["id"], &balas["name"]),
+        (&json!("call_2"), &json!("lihat_petunjuk"))
+    );
+    assert!(balas["response"].to_string().contains("SIM-1008"));
 }
 
 #[sqlx::test]

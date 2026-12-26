@@ -27,6 +27,8 @@ pub enum Galat {
     LaporanTerpakai,
     GambarBelumTerbaca,
     TerlaluSering,
+    /// Kuota AI per menit penuh; ditangani `putaran`, tidak pernah sampai ke peramban.
+    AiPenuh(std::time::Duration),
     Gangguan,
 }
 
@@ -104,7 +106,7 @@ impl IntoResponse for Galat {
                 "masukan_salah",
                 "Gambar belum bisa dibaca. Salin teks pesannya, lalu tempel di sini.",
             ),
-            TerlaluSering => (
+            TerlaluSering | AiPenuh(_) => (
                 S::TOO_MANY_REQUESTS,
                 "terlalu_sering",
                 "Terlalu sering. Coba lagi nanti.",

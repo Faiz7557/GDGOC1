@@ -2,17 +2,17 @@
 
 use super::{
     GalatOtak, Keluaran, Masukan, Otak, Pakai,
-    luna::{self, Tagih},
+    gemini::{self, Tagih},
 };
 use sqlx::PgPool;
 use std::time::Instant;
 use uuid::Uuid;
 
-/// US$0,10 per ruang, dalam nanodolar.
-const BATAS_RUANG: i64 = 100_000_000;
-// R32: gambar ditagih per petak. Detail "high" paling banyak 2.500 petak x 1,2 menurut
-// dokumentasi OpenAI untuk gpt-6-astra dan gpt-5.6-luna; belum terverifikasi untuk gpt-6-luna.
-const TOKEN_GAMBAR: i64 = 3_000;
+/// US$0,30 per ruang, dalam nanodolar.
+const BATAS_RUANG: i64 = 300_000_000;
+// R32: Gemini 3 memakai paling banyak 1.120 token per gambar pada resolusi bawaan
+// (ai.google.dev/gemini-api/docs/media-resolution).
+const TOKEN_GAMBAR: i64 = 1_120;
 
 pub async fn panggil_berbayar(
     db: &PgPool,
@@ -35,20 +35,20 @@ pub(super) async fn jalankan(
 ) -> Result<Keluaran, GalatOtak> {
     let model = match otak {
         Otak::Mati => return Err(GalatOtak::Mati),
-        Otak::Luna(l) => l.model.as_str(),
+        Otak::Gemini(g) => g.model.as_str(),
         #[cfg(debug_assertions)]
-        Otak::Rekaman(_) => luna::MODEL,
+        Otak::Rekaman(_) => gemini::MODEL,
     };
-    let badan = luna::badan(model, m);
+    let badan = gemini::badan(m);
     let gambar = m
         .item
         .iter()
-        .flat_map(|i| i["content"].as_array().into_iter().flatten())
-        .filter(|c| c["type"] == "input_image")
+        .flat_map(|i| i["parts"].as_array().into_iter().flatten())
+        .filter(|p| p.get("inlineData").is_some())
         .count() as i64;
-    let byte = (badan.to_string().len() - luna::byte_gambar(&badan)) as i64;
-    let besar =
-        ((byte + 2) / 3 + gambar * TOKEN_GAMBAR) * 125 + i64::from(m.tujuan.maks_keluaran()) * 500;
+    let byte = (badan.to_string().len() - gemini::byte_gambar(&badan)) as i64;
+    let besar = ((byte + 2) / 3 + gambar * TOKEN_GAMBAR) * 300
+        + i64::from(m.tujuan.maks_keluaran()) * 2_500;
     let mut percobaan = 1;
     loop {
         if let Some((db, ruang)) = buku {
@@ -57,14 +57,14 @@ pub(super) async fn jalankan(
         let mulai = Instant::now();
         let coba = match otak {
             Otak::Mati => return Err(GalatOtak::Mati),
-            Otak::Luna(l) => l.sekali(&badan).await,
+            Otak::Gemini(g) => g.sekali(&badan).await,
             #[cfg(debug_assertions)]
             Otak::Rekaman(r) => {
                 let hasil = r.balas(m);
                 let tagih = hasil
                     .as_ref()
                     .map_or(Tagih::Tidak, |k| Tagih::Pakai(k.pakai));
-                luna::Coba {
+                gemini::Coba {
                     hasil,
                     tagih,
                     ulang: None,

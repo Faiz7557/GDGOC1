@@ -1,6 +1,8 @@
 use crate::{
     Keadaan,
-    agen::{Masukan, Tujuan, anggaran::panggil_berbayar, baca::INSTRUKSI_GAMBAR},
+    agen::{
+        Masukan, Tujuan, anggaran::panggil_berbayar, baca::INSTRUKSI_GAMBAR, gemini::pesan_gambar,
+    },
     db,
     galat::Galat,
     kasus,
@@ -226,13 +228,10 @@ pub async fn gambar(
     }
     // Diperiksa sebelum membayar; diperiksa lagi di bawah kunci saat menyimpan.
     db::pesan::periksa_jatah(&mut *k.db.acquire().await?, ruang.id).await?;
-    let url = format!("data:{tipe};base64,{}", base64(&isi));
     let m = Masukan {
         tujuan: Tujuan::BacaGambar,
         instruksi: INSTRUKSI_GAMBAR,
-        item: vec![json!({ "role": "user", "content": [
-            { "type": "input_image", "image_url": url, "detail": "high" }
-        ] })],
+        item: vec![pesan_gambar(tipe, &base64(&isi))],
         alat: &[],
         skema: None,
     };

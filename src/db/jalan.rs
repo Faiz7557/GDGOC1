@@ -150,6 +150,24 @@ pub async fn tambah_langkah(
     json(teks)
 }
 
+/// Menambah hitungan tunggu kuota AI berturut-turut, atau mengulanginya dari nol.
+pub async fn tunggu(
+    tx: &mut PgConnection,
+    ruang_id: Uuid,
+    id: Uuid,
+    tambah: bool,
+) -> Result<i16, Galat> {
+    Ok(sqlx::query_scalar(
+        "UPDATE jalan SET tunggu = CASE WHEN $3 THEN tunggu + 1 ELSE 0 END
+         WHERE ruang_id = $1 AND id = $2 RETURNING tunggu",
+    )
+    .bind(ruang_id)
+    .bind(id)
+    .bind(tambah)
+    .fetch_one(tx)
+    .await?)
+}
+
 pub async fn mode_aturan(tx: &mut PgConnection, ruang_id: Uuid, id: Uuid) -> Result<(), Galat> {
     // Rencana AI tidak berlaku lagi; urutan tetap menulis rencananya sendiri.
     sqlx::query(

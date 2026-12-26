@@ -360,6 +360,8 @@ async fn satu_tempelan_dua_pesanan(db: PgPool) {
     assert_eq!(k.len(), 2, "{p}");
 
     let (ai, rekaman) = app_ai(&db, vec![]);
+    // R38: pesan yang jelas bagi pola kata tidak sampai ke AI, jadi satu pesanan dibuat ragu.
+    let teks = &format!("{teks} Untuk SIM-1006 mohon menunggu.");
     let id = pesan(&ai, &cookie, teks).await;
     // Mode AI: hanya disimpan.
     assert_eq!(data_pesan(&ai, &cookie, &id).await["dibaca"], false);
@@ -395,7 +397,7 @@ async fn satu_tempelan_dua_pesanan(db: PgPool) {
         ]
     );
     assert_eq!(hasil[0].dokumen_id.to_string(), id);
-    let dikirim = rekaman.diterima()[0][0]["content"]
+    let dikirim = rekaman.diterima()[0][0]["parts"][0]["text"]
         .as_str()
         .unwrap()
         .to_string();
@@ -506,9 +508,11 @@ async fn gambar_dikirim_sebagai_data_url(db: PgPool) {
     let (ai, rekaman) = app_ai(&db, vec![balasan("Halo"), balasan("  ")]);
     let cookie = ruang_baru(&ai).await;
     assert_eq!(unggah_gambar(&ai, &cookie, PNG).await.0, 200);
-    let item = &rekaman.diterima()[0][0]["content"][0];
-    assert_eq!(item["type"], "input_image");
-    assert_eq!(item["image_url"], "data:image/png;base64,iVBORw0KGgotdWpp");
+    let item = &rekaman.diterima()[0][0]["parts"][0];
+    assert_eq!(
+        item["inlineData"],
+        json!({ "mimeType": "image/png", "data": "iVBORw0KGgotdWpp" })
+    );
     // Gambar tanpa teks tidak menjadi pesan.
     assert_eq!(unggah_gambar(&ai, &cookie, PNG).await.0, 400);
     assert_eq!(angka(&db, "SELECT count(*) FROM dokumen").await, 1);
@@ -736,7 +740,7 @@ async fn nomor_berputusan_yang_dilewati_ai_ditanyakan(db: PgPool) {
             ("SIM-1005", "tidak_jelas")
         ]
     );
-    let dikirim = rekaman.diterima()[0][0]["content"]
+    let dikirim = rekaman.diterima()[0][0]["parts"][0]["text"]
         .as_str()
         .unwrap()
         .to_string();
