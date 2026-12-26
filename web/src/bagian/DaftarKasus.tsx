@@ -10,7 +10,7 @@ const JENIS: Record<string, string> = {
   selisih_ongkir: 'Selisih ongkir',
 }
 
-const KETERANGAN: Record<string, string> = {
+export const KETERANGAN: Record<string, string> = {
   keputusan: 'Belum ada keputusan banding',
   arti_pesan: 'Arti pesan belum jelas',
   nominal: 'Jumlah yang disetujui belum diketahui',
@@ -53,7 +53,9 @@ function Baris({ k, hariIni }: { k: Kasus; hariIni: string }) {
   const sisa = waktu(k, hariIni)
   return (
     <li>
-      <span className="nomor">{k.nomor_pesanan ?? JENIS[k.jenis]}</span>
+      <a className="nomor" href={`#kasus/${k.id}`}>
+        {k.nomor_pesanan ?? JENIS[k.jenis]}
+      </a>
       {k.nominal !== null && <Rupiah nilai={k.nominal} />}
       <span className="rinci">
         <Status nilai={k.status} />

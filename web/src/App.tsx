@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, GalatApi } from './api'
 import { Data } from './halaman/Data'
+import { Kasus } from './halaman/Kasus'
 import { MejaKerja } from './halaman/MejaKerja'
 import { MEREK } from './merek'
 import type { Ringkasan } from './tipe'
@@ -87,8 +88,10 @@ export function App() {
     </p>
   )
 
-  if (data && hash === '#data')
-    return <Data data={data} muatUlang={async () => setData(await muat())} gagal={gagal} />
+  const muatUlang = async () => setData(await muat())
+  if (data && hash === '#data') return <Data data={data} muatUlang={muatUlang} gagal={gagal} />
+  const idKasus = hash.startsWith('#kasus/') && hash.slice(7)
+  if (meja && idKasus) return <Kasus key={idKasus} id={idKasus} data={data} muatUlang={muatUlang} gagal={gagal} />
 
   if (meja)
     return (

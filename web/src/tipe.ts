@@ -28,7 +28,7 @@ export type Ringkasan = {
   jumlah_pesanan: number
   angka: { bisa_ditagih: number; sedang_ditagih: number; kembali: number; butuh_jawaban: number }
   kasus: Kasus[]
-  jalan: { id: string; status: string } | null
+  jalan: { id: string; jenis: string; status: string } | null
   mode: 'kosong' | 'contoh' | 'sendiri'
   mode_ai: boolean
   hari_ini: string
@@ -64,3 +64,41 @@ export type Pesan = {
 }
 
 export type IsiData = { laporan: Laporan[]; pesan: Pesan[] }
+
+export type Bukti = {
+  jenis: 'laporan' | 'pesan' | 'foto'
+  rupiah?: number | null
+  tanggal?: string | null
+  laporan?: string
+  sheet?: string
+  baris?: number
+  kolom?: string
+  alasan?: string
+  estimasi?: number
+  aktual?: number
+  keputusan_id?: string
+  kutipan?: string
+  arti?: string
+  berkas_id?: string
+  foto?: string
+}
+
+export type Surat = {
+  id: string
+  versi: number
+  narasi: string
+  isi: string
+  nominal: number
+  sidik: string
+  cara: 'platform_tiruan' | 'sendiri'
+  batas_tanggapan: string
+  kiriman: { cara: string; tanggal: string; batas_tanggapan: string } | null
+}
+
+export type Detail = Kasus & {
+  catatan: string | null
+  bukti: Bukti[]
+  dasar: { teks: string; sumber: string; tautan: string | null; dicek: string }
+  pertanyaan: { teks: string; cara: string; keputusan_id?: string; kutipan?: string; tanggal?: string } | null
+  surat: Surat | null
+}

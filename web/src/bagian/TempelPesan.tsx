@@ -22,7 +22,7 @@ const MAKS_FOTO = 1024 * 1024
 const MAKS_LUAS = 8_000_000
 
 /** Digambar ulang lewat canvas, jadi EXIF (termasuk lokasi foto) tidak ikut terkirim. */
-async function perkecil(berkas: File) {
+export async function perkecil(berkas: File) {
   const rusak = new GalatApi('masukan_salah', 'Gambar ini tidak bisa dibuka. Pakai JPG atau PNG, atau tempel teksnya.')
   const asli = await createImageBitmap(berkas).catch(() => {
     throw rusak
